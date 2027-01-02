@@ -67,7 +67,7 @@ export const VlogAeNeonCyberHud: React.FC<VlogAeNeonCyberHudProps> = ({
 
   return (
     <AbsoluteFill style={{ opacity: masterOpacity, overflow: 'hidden', backgroundColor: '#050811' }}>
-      <AbsoluteFill style={{ filter: 'blur(11px) brightness(0.36) saturate(1.35) contrast(1.12)', transform: 'scale(1.07)' }}>
+      <AbsoluteFill style={{ filter: 'blur(7px) brightness(0.64) saturate(1.18) contrast(1.06)', transform: 'scale(1.05)' }}>
         {bgSrc ? <Img src={staticFile(bgSrc)} style={bgImgStyle} /> : null}
       </AbsoluteFill>
 
@@ -117,7 +117,8 @@ export const VlogAeNeonCyberHud: React.FC<VlogAeNeonCyberHudProps> = ({
           zIndex: 6,
           padding: isLandscape ? '16px 20px' : '14px 18px',
           borderRadius: 12,
-          backgroundColor: 'rgba(6, 11, 22, 0.86)',
+          backgroundColor: 'rgba(12, 18, 32, 0.72)',
+          backdropFilter: 'blur(10px)',
           border: `1.5px solid ${secondaryColor}`,
           boxShadow: `0 14px 36px rgba(0,0,0,0.75), inset 0 0 24px ${secondaryColor}1F`,
           transform: `translateY(${((1 - enter) * 28).toFixed(1)}px)`,
@@ -163,22 +164,25 @@ export const VlogAeNeonCyberHud: React.FC<VlogAeNeonCyberHudProps> = ({
         style={{
           position: 'absolute',
           ...(isLandscape
-            ? { left: 46, ...(headBlocksTop ? { bottom: 140 } : { top: 44 }), maxWidth: '58%' }
+            ? { left: 44, ...(headBlocksTop ? { bottom: 140 } : { top: 44 }), maxWidth: '38%' }
             : { left: '50%', ...(headBlocksTop ? { bottom: 635 } : { top: 96 }), transform: 'translateX(-50%)', maxWidth: '88%' }),
           zIndex: 7,
           padding: isLandscape ? '12px 26px' : '10px 22px',
           borderRadius: 10,
-          backgroundColor: 'rgba(6, 11, 22, 0.88)',
+          backgroundColor: 'rgba(12, 18, 32, 0.72)',
+          backdropFilter: 'blur(10px)',
           borderLeft: `6px solid ${accentColor}`,
-          boxShadow: `0 12px 32px rgba(0,0,0,0.75), 0 0 22px ${accentColor}33`,
+          boxShadow: `0 12px 32px rgba(0,0,0,0.55), 0 0 22px ${accentColor}33`,
         }}
       >
         <div
           style={{
             fontFamily: "'Montserrat', 'Be Vietnam Pro', sans-serif",
             fontWeight: 900,
-            fontSize: isLandscape ? (cleanHeadline.length > 14 ? 42 : 54) : cleanHeadline.length > 14 ? 40 : 48,
-            lineHeight: 0.98,
+            fontSize: isLandscape
+              ? cleanHeadline.length > 20 ? 28 : cleanHeadline.length > 14 ? 34 : 44
+              : cleanHeadline.length > 20 ? 32 : cleanHeadline.length > 14 ? 38 : 46,
+            lineHeight: 1.02,
             color: '#FFFFFF',
             textTransform: 'uppercase',
             textShadow: `0 0 18px ${accentColor}66`,

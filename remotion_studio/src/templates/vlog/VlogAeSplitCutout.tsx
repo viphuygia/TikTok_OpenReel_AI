@@ -64,8 +64,8 @@ export const VlogAeSplitCutout: React.FC<VlogAeSplitCutoutProps> = ({
 
   const cleanHeadline = String(headline || 'LÊN ĐỒ CHÁY!').trim().toUpperCase();
   const ribbonFont = isLandscape
-    ? cleanHeadline.length > 14 ? 76 : 96
-    : cleanHeadline.length > 14 ? 62 : 80;
+    ? cleanHeadline.length > 20 ? 54 : cleanHeadline.length > 14 ? 68 : 88
+    : cleanHeadline.length > 20 ? 44 : cleanHeadline.length > 14 ? 56 : 72;
 
   const bgImgStyle: React.CSSProperties = {
     width: '100%',
@@ -81,7 +81,7 @@ export const VlogAeSplitCutout: React.FC<VlogAeSplitCutoutProps> = ({
   return (
     <AbsoluteFill style={{ opacity: masterOpacity, overflow: 'hidden', backgroundColor: '#0A0D16' }}>
       {/* Blurred frozen original frame peeking softly behind */}
-      <AbsoluteFill style={{ filter: 'blur(9px) brightness(0.45) contrast(1.18) saturate(1.25)', transform: 'scale(1.06)' }}>
+      <AbsoluteFill style={{ filter: 'blur(6px) brightness(0.68) contrast(1.08) saturate(1.15)', transform: 'scale(1.04)' }}>
         {bgSrc ? <Img src={staticFile(bgSrc)} style={bgImgStyle} /> : null}
       </AbsoluteFill>
 
@@ -91,14 +91,14 @@ export const VlogAeSplitCutout: React.FC<VlogAeSplitCutoutProps> = ({
           background: `linear-gradient(135deg, ${accentColor}E8 0%, ${accentColor}C8 46%, transparent 46.4%)`,
           transform: `translateX(${(-panelSlide).toFixed(1)}%)`,
           mixBlendMode: 'normal',
-          opacity: 0.72,
+          opacity: 0.54,
         }}
       />
       <AbsoluteFill
         style={{
           background: `linear-gradient(135deg, transparent 54%, ${secondaryColor}D6 54.4%, ${secondaryColor}B0 100%)`,
           transform: `translateX(${panelSlide.toFixed(1)}%)`,
-          opacity: 0.62,
+          opacity: 0.46,
         }}
       />
       {/* Subtle halftone dot pattern */}
@@ -140,10 +140,9 @@ export const VlogAeSplitCutout: React.FC<VlogAeSplitCutoutProps> = ({
               textTransform: 'uppercase',
               textShadow: `4px 4px 0 ${accentColor}, -3px -2px 0 ${secondaryColor}`,
               textAlign: 'center',
-              maxWidth: '90%',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
+              maxWidth: '88%',
+              lineHeight: 1.05,
+              wordBreak: 'break-word',
             }}
           >
             {cleanHeadline}
@@ -209,9 +208,8 @@ export const VlogAeSplitCutout: React.FC<VlogAeSplitCutoutProps> = ({
               textShadow: `4px 4px 0 ${accentColor}, -3px -2px 0 ${secondaryColor}`,
               textAlign: 'center',
               maxWidth: '88%',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
+              lineHeight: 1.05,
+              wordBreak: 'break-word',
             }}
           >
             {cleanHeadline}

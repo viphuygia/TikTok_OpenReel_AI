@@ -40,8 +40,8 @@ export const VlogAeGlitchWhipTitle: React.FC<VlogAeGlitchWhipTitleProps> = ({
   const glitchAmp = frame < 7 ? Math.sin(frame * 3.4) * (10 - frame) : 0;
   const cleanHeadline = String(headline || 'PLOT TWIST!').trim().toUpperCase();
   const fontSize = isLandscape
-    ? cleanHeadline.length > 18 ? 64 : cleanHeadline.length > 12 ? 78 : 94
-    : cleanHeadline.length > 18 ? 52 : cleanHeadline.length > 12 ? 64 : 76;
+    ? cleanHeadline.length > 22 ? 52 : cleanHeadline.length > 16 ? 64 : cleanHeadline.length > 11 ? 76 : 90
+    : cleanHeadline.length > 22 ? 42 : cleanHeadline.length > 16 ? 50 : cleanHeadline.length > 11 ? 60 : 72;
 
   return (
     <AbsoluteFill
@@ -91,7 +91,8 @@ export const VlogAeGlitchWhipTitle: React.FC<VlogAeGlitchWhipTitleProps> = ({
             position: 'relative',
             padding: isLandscape ? '18px 42px' : '16px 28px',
             borderRadius: 14,
-            backgroundColor: 'rgba(8, 10, 18, 0.84)',
+            backgroundColor: 'rgba(12, 16, 28, 0.70)',
+            backdropFilter: 'blur(10px)',
             borderLeft: `7px solid ${accentColor}`,
             borderRight: `7px solid ${secondaryColor}`,
             boxShadow: `0 20px 48px rgba(0,0,0,0.72), 0 0 28px ${accentColor}33`,

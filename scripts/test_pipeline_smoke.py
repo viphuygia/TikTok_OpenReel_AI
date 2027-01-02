@@ -1552,12 +1552,12 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("np.tanh(pcm_1d.astype(np.float32) * 1.16)", lf_src)
         # 3. AutoSub Typo v2 & 3D Props run BEFORE legacy cutout loop (no slot starvation)
         typo_pos = lf_src.index("f\"ae_typo_v2_{_typo_subs_rendered + 1:02d}.webm\"")
-        cutout_pos = lf_src.index("# Vibe-seeded rotation across 8 distinct AE cutout styles")
+        cutout_pos = lf_src.index("# Vibe-seeded rotation across 15 distinct AE cutout styles")
         prop3d_pos = lf_src.index("f\"ae_3d_prop_{_props_3d_rendered + 1:02d}.webm\"")
         self.assertLess(typo_pos, cutout_pos)
         self.assertLess(prop3d_pos, cutout_pos)
         self.assertLess(lf_src.index("def _find_free_ae_slot("), lf_src.index("# v94 PRIORITY:"))
-        self.assertIn("[AE Motion v94]", lf_src)
+        self.assertIn("[AE Motion v120]", lf_src)
         # AST guard: no function in longform_vlog.py may assign local '_sd' (shadows module-level import style_dna as _sd)
         import ast as _ast
         _tree = _ast.parse(lf_src)
@@ -1680,7 +1680,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn('.get("target_duration_sec")', ae_src)
         self.assertIn('.get("segments") or (plan or {}).get("clips")', lf_src)
         self.assertIn("def _find_free_ae_slot(", lf_src)
-        self.assertIn("[AE Motion v94]", lf_src)
+        self.assertIn("[AE Motion v120]", lf_src)
         # 3. Big frameless cutouts (no circular avatar_dock crop) + higher edge peek cap
         self.assertIn("const visualSz = isLandscape ? 230 : 185;", spk_src)
         self.assertIn("const faceSz = isLandscape ? 210 : 172;", spk_src)
@@ -1817,10 +1817,10 @@ class PipelineSmokeTests(unittest.TestCase):
         # 2. AE Motion Suite (3e-AE) runs BEFORE photo_cards (3e)
         self.assertLess(lf_src.index("# 3e-AE. After-Effects + Three.js 3D Motion Suite FIRST"), lf_src.index("# 3e. Manual per-project photo cards"))
         self.assertIn("max_popouts=_req_popouts", lf_src)
-        self.assertIn("_spotlights_rendered < 2", lf_src)
-        self.assertIn("_face_callouts_rendered >= 2", lf_src)
+        self.assertIn("_spotlights_rendered < _spot_max_ae", lf_src)
+        self.assertIn("_face_callouts_rendered >= _fc_max_ae", lf_src)
         self.assertIn("def _find_free_ae_slot(", lf_src)
-        self.assertIn("[AE Motion v94]", lf_src)
+        self.assertIn("[AE Motion v120]", lf_src)
         # 3. Remaining slang fixes
         self.assertIn("feels so good", sd._apply_slang_pre_gtx("Ngồi nghe nhau kể đã ghê"))
         self.assertIn("is for real", sd._apply_slang_pre_gtx("Thương nhau là thiệt"))
@@ -1857,14 +1857,14 @@ class PipelineSmokeTests(unittest.TestCase):
         # 1. No-recap opening title upgrades classic -> kinetic_slam (2.4s) & trims intro speaker block to 1.2s
         self.assertIn('else (2.4 if not _has_ov_hook else 2.0) if _intro_layout == "kinetic_slam"', lf_src)
         self.assertIn("min(1.2, intro_end)", lf_src)
-        # 2. 90s scaling: 5 varied front-face cutouts + 2 spotlights + 2 face callouts + 1 kinetic quote
-        self.assertIn('_cutout_cap = (3 if stk_mode == "normal" else (6 if total_dur >= 75.0 else 4)) if _want_mid_ae else 0', lf_src)
-        self.assertIn("_req_popouts = (8 if total_dur >= 75.0 else 6) if _want_mid_ae else 3", lf_src)
+        # 2. 90s scaling: varied front-face cutouts (v120 15-style suite) + spotlights + face callouts + kinetic quote
+        self.assertIn('else (7 if total_dur >= 110.0 else (6 if total_dur >= 75.0 else 4))', lf_src)
+        self.assertIn("_req_popouts = (max(8, _cutout_cap + 2) if total_dur >= 75.0 else max(6, _cutout_cap + 1)) if _want_mid_ae else 3", lf_src)
         self.assertIn('"ripped_paper"', lf_src)
         self.assertIn('"neon_hud"', lf_src)
         self.assertIn('"vhs_rewind"', lf_src)
         self.assertIn("def _find_free_ae_slot(", lf_src)
-        self.assertIn("[AE Motion v94]", lf_src)
+        self.assertIn("[AE Motion v120]", lf_src)
 
     def test_ae_motion_v75_orientation_safe_and_film_freeze(self) -> None:
         ae_src = (SCRIPTS_DIR / "ae_motion_fx.py").read_text(encoding="utf-8")
@@ -1901,7 +1901,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("lower_thirds_rendered", lf_src)
         self.assertIn("total_dur >= 70.0", lf_src)
         self.assertIn("def _find_free_ae_slot(", lf_src)
-        self.assertIn("[AE Motion v94]", lf_src)
+        self.assertIn("[AE Motion v120]", lf_src)
 
     def test_v76_edge_rate_bilingual_sync_narration_budget_and_10_ae_suite(self) -> None:
         from narration_coverage import flexible_budget
@@ -1947,7 +1947,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertTrue((rem / "templates" / "vlog" / "VlogAeFlashCompare.tsx").is_file())
         self.assertTrue((rem / "templates" / "vlog" / "VlogAeStatCounter.tsx").is_file())
         self.assertIn("def _find_free_ae_slot(", lf_src)
-        self.assertIn("[AE Motion v94]", lf_src)
+        self.assertIn("[AE Motion v120]", lf_src)
 
 
     def test_pwa_manifest_sw_and_clean_modal_header(self) -> None:
@@ -2498,7 +2498,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("AI SHOWRUNNER 3.0", lf_src)
         self.assertIn("mihu_brand_intro", lf_src)
         self.assertIn("VlogAe3DPropBadge", lf_src)
-        self.assertIn("[AE Motion v94]", lf_src)
+        self.assertIn("[AE Motion v120]", lf_src)
         # 3. Short affiliate clip full tech upgrade
         self.assertIn("--face-privacy-json", prep_src)
         self.assertIn("privacy_v3", prep_src)
@@ -2520,7 +2520,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn('"cue_version": 96', app_src)
         self.assertIn('not in ("ae_hook_intro", "mihu_brand_intro")', lf_src)
         self.assertIn("def _extract_3d_prop_punchline(", lf_src)
-        self.assertIn("[AE Motion v94]", lf_src)
+        self.assertIn("[AE Motion v120]", lf_src)
 
     def test_v89_blur_all_multi_pass_face_detect_and_attention_timestamp(self) -> None:
         import numpy as np
@@ -2621,7 +2621,7 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("Dancing Script", typo_src)
         self.assertIn("Oswald", typo_src)
         self.assertIn("VlogAeTypoKineticSub", lf_src)
-        self.assertIn("[AE Motion v94]", lf_src)
+        self.assertIn("[AE Motion v120]", lf_src)
         self.assertIn("positionPreset", typo_src)
         self.assertIn('"positionPreset": _pos_preset', lf_src)
         self.assertIn('"aspectRatio": aspect_ratio, "ui_v": 4', lf_src)
@@ -5962,6 +5962,65 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("loadTab8RawVideos(dlPid, true)", html)
         # Unused cbJson removed
         self.assertNotIn("const cbJson =", html)
+
+    def test_v120_ae_15_cutout_suite_locks_removed_and_qa_parity(self) -> None:
+        import ae_motion_fx as _ae
+        import longform_vlog as _lf
+        import video_qa as _vqa
+
+        root_dir = SCRIPTS_DIR.parent
+        vlog_dir = root_dir / "remotion_studio" / "src" / "templates" / "vlog"
+        types_src = (vlog_dir / "types.ts").read_text(encoding="utf-8")
+        root_src = (root_dir / "remotion_studio" / "src" / "Root.tsx").read_text(encoding="utf-8")
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        vqa_src = (SCRIPTS_DIR / "video_qa.py").read_text(encoding="utf-8")
+
+        # 1) 15 cutout styles & zero hard vibe lock
+        self.assertEqual(len(_ae.ALL_AE_CUTOUT_STYLES), 15)
+        self.assertEqual(len(_ae._NO_POPOUT_VIBES), 0)
+
+        new_comps = (
+            ("VlogAeComicHalftone", "comic_halftone", "ae_comic_halftone_"),
+            ("VlogAeGlassReceipt", "glass_receipt", "ae_glass_receipt_"),
+            ("VlogAeSpotlightDossier", "spotlight_dossier", "ae_dossier_"),
+            ("VlogAeCameraViewfinder", "camera_viewfinder", "ae_viewfinder_"),
+            ("VlogAeBreakingNews", "breaking_news", "ae_breaking_news_"),
+            ("VlogAeScrapbookTape", "scrapbook_tape", "ae_scrapbook_"),
+            ("VlogAeCinemaLetterbox", "cinema_letterbox", "ae_cinema_letterbox_"),
+        )
+        for comp_name, style_key, mute_prefix in new_comps:
+            self.assertTrue((vlog_dir / f"{comp_name}.tsx").is_file(), f"Missing {comp_name}.tsx")
+            self.assertIn(f"{comp_name}Props", types_src)
+            self.assertIn(f'id="{comp_name}"', root_src)
+            self.assertIn(style_key, _ae.ALL_AE_CUTOUT_STYLES)
+            self.assertIn(f'"{comp_name}"', lf_src)
+            self.assertIn(mute_prefix, _lf.FULLSCREEN_AE_MUTE_PREFIXES)
+
+        # 2) Refined cinematic vibes stay tasteful (no comic/neon)
+        cin_pool = _ae.select_cutout_styles_for_vibe("cinematic_deep", "test_seed")
+        self.assertGreaterEqual(len(cin_pool), 5)
+        self.assertNotIn("comic_halftone", cin_pool)
+        self.assertNotIn("neon_hud", cin_pool)
+        self.assertNotIn("breaking_news", cin_pool)
+        comedy_pool = _ae.select_cutout_styles_for_vibe("pov_comedy", "test_seed")
+        self.assertEqual(len(comedy_pool), 15)
+
+        # 3) minimal unlocked, ASS mute uses FULLSCREEN_AE_MUTE_PREFIXES, smart_vi_headline replaces hard slices
+        self.assertIn('_want_mid_ae = (not _serious_fx and stk_mode in ("minimal", "normal", "rich", "meme"))', lf_src)
+        self.assertIn("for k in FULLSCREEN_AE_MUTE_PREFIXES", lf_src)
+        self.assertIn("_gw_title = _ae_fx.smart_vi_headline(_raw_gw", lf_src)
+        self.assertIn("_ch_t_smart = _ae_fx.smart_vi_headline(_ch_t", lf_src)
+        self.assertIn('_record_ae_event("glitch_whip"', lf_src)
+        self.assertIn('_record_ae_event("lower_third"', lf_src)
+        self.assertIn('_record_ae_event("triptych"', lf_src)
+        self.assertIn('_record_ae_event("kinetic_quote"', lf_src)
+        self.assertIn('_record_ae_event("flash_compare"', lf_src)
+        self.assertIn('_record_ae_event("stat_counter"', lf_src)
+
+        # 4) MiHu Agent inspects expanded AE event count
+        self.assertIn("ae_overlay_events[:24]", vqa_src)
+        self.assertIn("eff_ae_events[:18]", vqa_src)
+        self.assertTrue(hasattr(_vqa, "evaluate_gate4_media"))
 
 
 if __name__ == "__main__":

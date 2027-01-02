@@ -47,8 +47,8 @@ export const VlogAeKineticQuote: React.FC<VlogAeKineticQuoteProps> = ({
   });
 
   const fontSize = isLandscape
-    ? words.length > 8 ? 44 : 52
-    : words.length > 8 ? 40 : 48;
+    ? words.length > 10 ? 38 : words.length > 7 ? 44 : 52
+    : words.length > 10 ? 34 : words.length > 7 ? 40 : 48;
 
   // Highlight last 2-3 words as emotional/punchline payoff
   const hlFrom = Math.max(0, words.length - (words.length >= 6 ? 3 : 2));
@@ -66,9 +66,9 @@ export const VlogAeKineticQuote: React.FC<VlogAeKineticQuoteProps> = ({
           maxWidth: isLandscape ? 1120 : 940,
           padding: isLandscape ? '18px 34px 22px' : '16px 26px 20px',
           borderRadius: 24,
-          background: 'linear-gradient(180deg, rgba(8,10,18,0.68) 0%, rgba(8,10,18,0.46) 100%)',
+          background: 'linear-gradient(180deg, rgba(12,16,28,0.58) 0%, rgba(12,16,28,0.40) 100%)',
           border: `1.5px solid ${accentColor}66`,
-          backdropFilter: 'blur(8px)',
+          backdropFilter: 'blur(10px)',
           boxShadow: '0 16px 40px rgba(0,0,0,0.45)',
           display: 'flex',
           flexDirection: 'column',

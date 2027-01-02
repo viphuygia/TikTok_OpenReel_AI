@@ -446,3 +446,123 @@ export type VlogAeTypoKineticSubProps = {
   height?: number;
   aspectRatio?: '16:9' | '9:16';
 };
+
+export type VlogAeComicHalftoneProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  comicTag?: string;
+  accentColor?: string;
+  secondaryColor?: string;
+  sourceAspect?: number;
+  faceCy?: number;
+  faceCx?: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeGlassReceiptProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  item1Label?: string;
+  item1Val?: string;
+  item2Label?: string;
+  item2Val?: string;
+  totalLabel?: string;
+  totalVal?: string;
+  stampText?: string;
+  accentColor?: string;
+  sourceAspect?: number;
+  faceCy?: number;
+  faceCx?: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeSpotlightDossierProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  roleTag?: string;
+  trait1?: string;
+  trait2?: string;
+  ratingText?: string;
+  accentColor?: string;
+  secondaryColor?: string;
+  sourceAspect?: number;
+  faceCy?: number;
+  faceCx?: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeCameraViewfinderProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  recLabel?: string;
+  lensInfo?: string;
+  accentColor?: string;
+  sourceAspect?: number;
+  faceCy?: number;
+  faceCx?: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeBreakingNewsProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  badgeText?: string;
+  tickerText?: string;
+  accentColor?: string;
+  sourceAspect?: number;
+  faceCy?: number;
+  faceCx?: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeScrapbookTapeProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  memoryTag?: string;
+  dateStamp?: string;
+  accentColor?: string;
+  secondaryColor?: string;
+  sourceAspect?: number;
+  faceCy?: number;
+  faceCx?: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};
+
+export type VlogAeCinemaLetterboxProps = {
+  bgSrc: string;
+  fgSrc: string;
+  headline: string;
+  sceneTag?: string;
+  accentColor?: string;
+  sourceAspect?: number;
+  faceCy?: number;
+  faceCx?: number;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  aspectRatio?: '16:9' | '9:16';
+};

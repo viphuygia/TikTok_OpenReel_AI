@@ -28,6 +28,13 @@ import { VlogAeTriptychSlam } from './templates/vlog/VlogAeTriptychSlam';
 import { VlogAeMiHuBrandIntro } from './templates/vlog/VlogAeMiHuBrandIntro';
 import { VlogAe3DPropBadge } from './templates/vlog/VlogAe3DPropBadge';
 import { VlogAeTypoKineticSub } from './templates/vlog/VlogAeTypoKineticSub';
+import { VlogAeComicHalftone } from './templates/vlog/VlogAeComicHalftone';
+import { VlogAeGlassReceipt } from './templates/vlog/VlogAeGlassReceipt';
+import { VlogAeSpotlightDossier } from './templates/vlog/VlogAeSpotlightDossier';
+import { VlogAeCameraViewfinder } from './templates/vlog/VlogAeCameraViewfinder';
+import { VlogAeBreakingNews } from './templates/vlog/VlogAeBreakingNews';
+import { VlogAeScrapbookTape } from './templates/vlog/VlogAeScrapbookTape';
+import { VlogAeCinemaLetterbox } from './templates/vlog/VlogAeCinemaLetterbox';
 import { VideoThumbnail, VideoThumbnailProps } from './templates/vlog/VideoThumbnail';
 import {
   VlogIntroProps,
@@ -56,6 +63,13 @@ import {
   VlogAeMiHuBrandIntroProps,
   VlogAe3DPropBadgeProps,
   VlogAeTypoKineticSubProps,
+  VlogAeComicHalftoneProps,
+  VlogAeGlassReceiptProps,
+  VlogAeSpotlightDossierProps,
+  VlogAeCameraViewfinderProps,
+  VlogAeBreakingNewsProps,
+  VlogAeScrapbookTapeProps,
+  VlogAeCinemaLetterboxProps,
 } from './templates/vlog/types';
 import { TikTokVideoProps } from './types';
 
@@ -641,6 +655,147 @@ export const RemotionRoot: React.FC = () => {
           durationSec: 2.0,
           aspectRatio: '9:16',
         } as VlogAeTypoKineticSubProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeComicHalftone"
+        component={VlogAeComicHalftone}
+        durationInFrames={54}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'ỦA ALO?!',
+          comicTag: 'PLOT TWIST!',
+          accentColor: '#FACC15',
+          secondaryColor: '#F43F5E',
+          durationSec: 1.8,
+          aspectRatio: '16:9',
+        } as VlogAeComicHalftoneProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeGlassReceipt"
+        component={VlogAeGlassReceipt}
+        durationInFrames={54}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'HÓA ĐƠN KỶ NIỆM',
+          item1Label: 'ĐỘ VUI HỘI NÀY',
+          item1Val: '99%',
+          item2Label: 'ĐỘ BẤT ỔN',
+          item2Val: '100%',
+          totalLabel: 'TỔNG KẾT',
+          totalVal: 'VÔ GIÁ',
+          stampText: 'ĐÃ CHỐT!',
+          accentColor: '#F59E0B',
+          durationSec: 1.8,
+          aspectRatio: '16:9',
+        } as VlogAeGlassReceiptProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeSpotlightDossier"
+        component={VlogAeSpotlightDossier}
+        durationInFrames={54}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'NHÂN VẬT CHÍNH',
+          roleTag: 'HỒ SƠ NHÂN VẬT',
+          trait1: 'Năng lượng 100%',
+          trait2: 'Tâm điểm buổi tiệc',
+          ratingText: '10/10',
+          accentColor: '#FACC15',
+          secondaryColor: '#38BDF8',
+          durationSec: 1.8,
+          aspectRatio: '16:9',
+        } as VlogAeSpotlightDossierProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeCameraViewfinder"
+        component={VlogAeCameraViewfinder}
+        durationInFrames={54}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'BẮT TRỌN KHOẢNH KHẮC',
+          recLabel: 'REC · 4K 60P',
+          lensInfo: 'F1.8 · ISO 200 · AF-C',
+          accentColor: '#22C55E',
+          durationSec: 1.8,
+          aspectRatio: '16:9',
+        } as VlogAeCameraViewfinderProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeBreakingNews"
+        component={VlogAeBreakingNews}
+        durationInFrames={54}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'DIỄN BIẾN BẤT NGỜ',
+          badgeText: 'TIN KHẨN · LIVE',
+          tickerText: 'CẬP NHẬT TRỰC TIẾP · KHOẢNH KHẮC KHÔNG THỂ BỎ LỠ · ',
+          accentColor: '#DC2626',
+          durationSec: 1.8,
+          aspectRatio: '16:9',
+        } as VlogAeBreakingNewsProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeScrapbookTape"
+        component={VlogAeScrapbookTape}
+        durationInFrames={54}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'KỶ NIỆM KHÓ QUÊN',
+          memoryTag: 'SCRAPBOOK',
+          dateStamp: '2026',
+          accentColor: '#F59E0B',
+          secondaryColor: '#38BDF8',
+          durationSec: 1.8,
+          aspectRatio: '16:9',
+        } as VlogAeScrapbookTapeProps}
+        calculateMetadata={calcVlogMeta}
+      />
+      <Composition
+        id="VlogAeCinemaLetterbox"
+        component={VlogAeCinemaLetterbox}
+        durationInFrames={54}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          bgSrc: '',
+          fgSrc: '',
+          headline: 'CAO TRÀO ĐIỆN ẢNH',
+          sceneTag: 'ACT II · 2.39:1',
+          accentColor: '#FACC15',
+          durationSec: 1.8,
+          aspectRatio: '16:9',
+        } as VlogAeCinemaLetterboxProps}
         calculateMetadata={calcVlogMeta}
       />
       <Composition

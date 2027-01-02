@@ -1962,7 +1962,7 @@ def evaluate_gate4_media(
         ar_is_169 = str(aspect_ratio or "").strip() == "16:9" or (
             int(probe.get("width") or 0) > int(probe.get("height") or 0)
         )
-        for ev_i, ev in enumerate(ae_overlay_events[:16]):
+        for ev_i, ev in enumerate(ae_overlay_events[:24]):
             if not isinstance(ev, dict):
                 continue
             ev_hl = str(ev.get("headline") or "").strip()
@@ -2275,7 +2275,7 @@ def _build_critic_prompt(
             "ch1_timing_conflicts": pacing.get("ch1_timing_conflicts", 0),
             "missing_turns_count": pacing.get("missing_turns_count", 0),
         },
-        "ae_overlay_events": (qa_context.get("ae_overlay_events") or [])[:12],
+        "ae_overlay_events": (qa_context.get("ae_overlay_events") or [])[:18],
         "script_excerpt": str(qa_context.get("script_excerpt") or "")[:1400],
         "contact_sheet_timestamps_sec": (
             contact_sheet_info.get("timestamps_sec")
@@ -2903,7 +2903,7 @@ def run_full_video_qa(
         },
         "existing_issues": pre_issues,
         "plan_pacing": eff_plan_pacing or {},
-        "ae_overlay_events": eff_ae_events[:12],
+        "ae_overlay_events": eff_ae_events[:18],
         "script_excerpt": script_excerpt,
     }
     g5, critic_payload = evaluate_gate5_critic(

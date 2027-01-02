@@ -22,11 +22,72 @@ _YUNET_MODEL_PATH = Path(__file__).resolve().parents[1] / "03_voice_clone" / "mo
 _YUNET_CACHE: Any = None
 _YUNET_TRIED = False
 
-_NO_POPOUT_VIBES = {
-    "retro_nostalgia",
-    "cinematic_deep",
-    "docu_natgeo",
+_NO_POPOUT_VIBES: set[str] = set()
+
+ALL_AE_CUTOUT_STYLES: tuple[str, ...] = (
+    "popout",
+    "mag_cover",
+    "polaroid_scatter",
+    "ripped_paper",
+    "neon_hud",
+    "vhs_rewind",
+    "film_freeze",
+    "split_cutout",
+    "comic_halftone",
+    "glass_receipt",
+    "spotlight_dossier",
+    "camera_viewfinder",
+    "breaking_news",
+    "scrapbook_tape",
+    "cinema_letterbox",
+)
+
+VIBE_CUTOUT_POOLS: dict[str, tuple[str, ...]] = {
+    "refined": (
+        "cinema_letterbox", "film_freeze", "camera_viewfinder",
+        "polaroid_scatter", "mag_cover", "scrapbook_tape",
+    ),
+    "comedy": (
+        "comic_halftone", "breaking_news", "spotlight_dossier", "glass_receipt",
+        "split_cutout", "ripped_paper", "neon_hud", "popout", "vhs_rewind",
+        "cinema_letterbox", "mag_cover", "camera_viewfinder", "polaroid_scatter",
+        "scrapbook_tape", "film_freeze",
+    ),
+    "lifestyle": (
+        "glass_receipt", "camera_viewfinder", "scrapbook_tape", "polaroid_scatter",
+        "cinema_letterbox", "mag_cover", "film_freeze", "spotlight_dossier",
+        "popout", "ripped_paper", "vhs_rewind", "split_cutout",
+        "breaking_news", "comic_halftone", "neon_hud",
+    ),
 }
+
+_REFINED_VIBES = frozenset({
+    "retro_nostalgia", "cinematic_deep", "docu_natgeo", "healing_aesthetic", "minimal_lifestyle",
+})
+_COMEDY_VIBES = frozenset({
+    "pov_comedy", "vlog_genz", "couple_debate", "street_roast",
+})
+_LIFESTYLE_VIBES = frozenset({
+    "food_cafe", "travel_vlog", "outdoor_picnic", "family_warm",
+})
+
+
+def select_cutout_styles_for_vibe(content_vibe: str, seed_text: str = "") -> list[str]:
+    """Return a deterministic vibe-matched rotation list of AE cutout style keys (no loud styles on refined vibes)."""
+    import hashlib
+
+    vk = str(content_vibe or "").strip().lower()
+    if vk in _REFINED_VIBES:
+        pool = list(VIBE_CUTOUT_POOLS["refined"])
+    elif vk in _COMEDY_VIBES:
+        pool = list(VIBE_CUTOUT_POOLS["comedy"])
+    elif vk in _LIFESTYLE_VIBES:
+        pool = list(VIBE_CUTOUT_POOLS["lifestyle"])
+    else:
+        pool = list(ALL_AE_CUTOUT_STYLES)
+    seed_hex = hashlib.md5(f"{vk}:{seed_text}".encode("utf-8", errors="ignore")).hexdigest()
+    off = int(seed_hex[:6], 16) % len(pool)
+    return pool[off:] + pool[:off]
 
 
 def _get_yunet_detector() -> Any:

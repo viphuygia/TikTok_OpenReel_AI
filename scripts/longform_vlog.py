@@ -10404,6 +10404,14 @@ _RAW_POP_EXPRESSIVE_RE = re.compile(
     r"chuẩn luôn|đúng rồi|lẹ lên|nhanh lên|ngon lành|hết nước chấm)",
     re.IGNORECASE,
 )
+FULLSCREEN_AE_MUTE_PREFIXES: tuple[str, ...] = (
+    "ae_typo_v2_",
+    "ae_popout_", "ae_mag_cover_", "ae_polaroid_", "ae_ripped_paper_",
+    "ae_neon_hud_", "ae_vhs_rewind_", "ae_film_freeze_", "ae_split_cutout_",
+    "ae_comic_halftone_", "ae_glass_receipt_", "ae_dossier_", "ae_viewfinder_",
+    "ae_breaking_news_", "ae_scrapbook_", "ae_cinema_letterbox_",
+    "ae_flash_compare_", "ae_triptych_", "ae_kinetic_quote_", "ae_glitch_whip_",
+)
 _RAW_POP_SERIOUS_RE = re.compile(
     r"đám giỗ|đám tang|tưởng niệm|tang lễ|qua đời|mất mát|chia buồn|trang nghiêm|funeral|condolence",
     re.IGNORECASE,
@@ -10825,7 +10833,7 @@ def render_vlog_remotion_overlays(
         entry_arg = "src/index.ts"
         try:
             b_proc = subprocess.run(
-                [npx, "remotion", "bundle", "src/index.ts", str(bundle_dir), "--log=error"],
+                [npx, "remotion", "bundle", "src/index.ts", "--out-dir", str(bundle_dir), "--log=error"],
                 cwd=str(DIR_REMOTION),
                 capture_output=True,
                 text=True,
@@ -12192,6 +12200,13 @@ def render_vlog_remotion_overlays(
     _triptychs_rendered = 0
     _film_freezes_rendered = 0
     _split_cutouts_rendered = 0
+    _comic_halftones_rendered = 0
+    _glass_receipts_rendered = 0
+    _dossiers_rendered = 0
+    _viewfinders_rendered = 0
+    _breaking_news_rendered = 0
+    _scrapbooks_rendered = 0
+    _cinema_letterboxes_rendered = 0
     _glitch_whips_rendered = 0
     _hook_intros_rendered = 0
     _mihu_intros_rendered = 0
@@ -12205,14 +12220,41 @@ def render_vlog_remotion_overlays(
     _kinetic_quotes_rendered = 0
     _ae_blocked: list[tuple[float, float]] = [(a - 0.30, b + 0.30) for a, b in (locals().get("_pc_reserved") or [])]
     _ae_overlay_events: list[dict[str, Any]] = []
+
+    def _record_ae_event(
+        kind: str,
+        st_s: float,
+        dur_s: float,
+        hl: str,
+        *,
+        source_portrait: bool = False,
+        track_x_range: list[float] | None = None,
+    ) -> None:
+        ev: dict[str, Any] = {
+            "kind": str(kind),
+            "start_sec": round(float(st_s), 2),
+            "end_sec": round(float(st_s) + float(dur_s), 2),
+            "mid_sec": round(float(st_s) + float(dur_s) * 0.5, 2),
+            "headline": str(hl or "").strip()[:60],
+            "source_portrait": bool(source_portrait),
+        }
+        if track_x_range is not None:
+            ev["track_x_range"] = track_x_range
+        _ae_overlay_events.append(ev)
+
     _used_ae_sources: set[str] = set()
     _ov_mode_ae = str((plan or {}).get("overview_mode") or "").strip().lower()
     _want_ae_intro = (_ov_mode_ae == "ae_hook_intro")
     _want_mihu_intro = (_ov_mode_ae == "mihu_brand_intro") or _has_cover_photo
     _show_mihu_brand = bool(vd.get("show_mihu_brand", False))
-    _want_mid_ae = (not _serious_fx and stk_mode in ("normal", "rich", "meme"))
-    _cutout_cap = (3 if stk_mode == "normal" else (6 if total_dur >= 75.0 else 4)) if _want_mid_ae else 0
-    _req_popouts = (8 if total_dur >= 75.0 else 6) if _want_mid_ae else 3
+    _want_mid_ae = (not _serious_fx and stk_mode in ("minimal", "normal", "rich", "meme"))
+    _cutout_cap = (
+        2 if stk_mode == "minimal"
+        else (4 if (stk_mode == "normal" and total_dur >= 90.0)
+              else (3 if stk_mode == "normal"
+                    else (7 if total_dur >= 110.0 else (6 if total_dur >= 75.0 else 4))))
+    ) if _want_mid_ae else 0
+    _req_popouts = (max(8, _cutout_cap + 2) if total_dur >= 75.0 else max(6, _cutout_cap + 1)) if _want_mid_ae else 3
     if _want_mid_ae or _want_ae_intro or _want_mihu_intro:
         _ae_bucket = re.sub(r"[^a-zA-Z0-9_-]", "_", out_dir.parent.name or "proj")[:48]
         _ae_pub_dir = DIR_REMOTION / "public" / "_ae_popouts_tmp" / _ae_bucket
@@ -12592,22 +12634,28 @@ def render_vlog_remotion_overlays(
                             _special_blocked.append((_m3d_t, _m3d_t + _m3d_dur))
             except Exception as _ae_3d_exc:
                 print(f"[AE Motion v94 WARN:3d_props] {_ae_3d_exc}", flush=True)
-            # Vibe-seeded rotation across 8 distinct AE cutout styles so every video feels fresh
-            import hashlib as _ae_hl
-            _all_cutout_styles = [
-                "popout", "mag_cover", "polaroid_scatter", "ripped_paper",
-                "neon_hud", "vhs_rewind", "film_freeze", "split_cutout",
-            ]
-            _ae_seed_hex = _ae_hl.md5(
-                f"{vd.get('content_vibe')}:{chapter_script.get('video_title')}".encode("utf-8", errors="ignore")
-            ).hexdigest()
-            _rot_off = int(_ae_seed_hex[:6], 16) % len(_all_cutout_styles)
-            _cutout_order = _all_cutout_styles[_rot_off:] + _all_cutout_styles[:_rot_off]
+            # Vibe-seeded rotation across 15 distinct AE cutout styles (v120.0) so every video feels fresh
+            _cutout_order = (
+                _ae_fx.select_cutout_styles_for_vibe(
+                    str(vd.get("content_vibe") or ""),
+                    f"{chapter_script.get('video_title')}:{len(chapters_list)}",
+                )
+                if _ae_fx is not None and hasattr(_ae_fx, "select_cutout_styles_for_vibe")
+                else [
+                    "popout", "mag_cover", "polaroid_scatter", "ripped_paper",
+                    "neon_hud", "vhs_rewind", "film_freeze", "split_cutout",
+                    "comic_halftone", "glass_receipt", "spotlight_dossier",
+                    "camera_viewfinder", "breaking_news", "scrapbook_tape", "cinema_letterbox",
+                ]
+            )
             for _ppi, _pp in enumerate(_ae_popouts):
                 _cut_total = (
                     _popouts_rendered + _mag_covers_rendered + _polaroid_scatters_rendered
                     + _ripped_papers_rendered + _neon_huds_rendered + _vhs_freezes_rendered
                     + _film_freezes_rendered + _split_cutouts_rendered
+                    + _comic_halftones_rendered + _glass_receipts_rendered + _dossiers_rendered
+                    + _viewfinders_rendered + _breaking_news_rendered + _scrapbooks_rendered
+                    + _cinema_letterboxes_rendered
                 )
                 if _cut_total >= _cutout_cap:
                     break
@@ -12624,17 +12672,20 @@ def render_vlog_remotion_overlays(
                 shutil.copy2(_bg_src, _bg_dst)
                 shutil.copy2(_fg_src, _fg_dst)
                 _src_aspect_ae = float(_pp.get("aspect") or 0.0)
+                _is_port_ae = bool(_src_aspect_ae and _src_aspect_ae < 0.95)
                 _face_cy_ae = float(_pp.get("face_cy") or 40.0)
                 _face_cx_ae = float(_pp.get("face_cx") or 50.0)
                 _b_len = len(overlays)
                 _slot_kind = _cutout_order[_cut_total % len(_cutout_order)]
+                _hl_ae = str(_pp.get("headline") or "").strip()
                 if _slot_kind == "popout":
+                    _hl_u = _hl_ae or "PLOT TWIST!"
                     _render_one(
                         "VlogSubjectPopout",
                         {
                             "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
                             "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
-                            "headline": str(_pp.get("headline") or "PLOT TWIST!"),
+                            "headline": _hl_u,
                             "sublabel": "FRAME FREEZE",
                             "accentColor": accent_color,
                             "sourceAspect": _src_aspect_ae,
@@ -12649,20 +12700,17 @@ def render_vlog_remotion_overlays(
                         _popouts_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
-                        _ae_overlay_events.append({
-                            "kind": "popout", "start_sec": round(_pt_t, 2), "end_sec": round(_pt_t + _pt_dur, 2),
-                            "mid_sec": round(_pt_t + _pt_dur * 0.5, 2), "headline": str(_pp.get("headline") or "PLOT TWIST!"),
-                            "source_portrait": bool(_src_aspect_ae and _src_aspect_ae < 0.95),
-                        })
+                        _record_ae_event("popout", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
                 elif _slot_kind == "mag_cover":
+                    _hl_u = _hl_ae or "ICONIC"
                     _render_one(
                         "VlogAeMagazineCover",
                         {
                             "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
                             "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
-                            "headline": str(_pp.get("headline") or "ICONIC"),
+                            "headline": _hl_u,
                             "issueText": "ISSUE 2026 · VIP",
                             "accentColor": accent_color,
                             "sourceAspect": _src_aspect_ae,
@@ -12677,21 +12725,18 @@ def render_vlog_remotion_overlays(
                         _mag_covers_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
-                        _ae_overlay_events.append({
-                            "kind": "mag_cover", "start_sec": round(_pt_t, 2), "end_sec": round(_pt_t + _pt_dur, 2),
-                            "mid_sec": round(_pt_t + _pt_dur * 0.5, 2), "headline": str(_pp.get("headline") or "ICONIC"),
-                            "source_portrait": bool(_src_aspect_ae and _src_aspect_ae < 0.95),
-                        })
+                        _record_ae_event("mag_cover", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
                 elif _slot_kind == "polaroid_scatter":
+                    _hl_u = _hl_ae or "KỶ NIỆM ĐẮT!"
                     _pl_date = time.strftime("%b %Y").upper()
                     _render_one(
                         "VlogAePolaroidScatter",
                         {
                             "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
                             "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
-                            "headline": str(_pp.get("headline") or "KỶ NIỆM ĐẮT!"),
+                            "headline": _hl_u,
                             "dateStamp": _pl_date,
                             "locationTag": "SNAPSHOT",
                             "accentColor": accent_color,
@@ -12706,20 +12751,17 @@ def render_vlog_remotion_overlays(
                         _polaroid_scatters_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
-                        _ae_overlay_events.append({
-                            "kind": "polaroid_scatter", "start_sec": round(_pt_t, 2), "end_sec": round(_pt_t + _pt_dur, 2),
-                            "mid_sec": round(_pt_t + _pt_dur * 0.5, 2), "headline": str(_pp.get("headline") or "KỶ NIỆM ĐẮT!"),
-                            "source_portrait": bool(_src_aspect_ae and _src_aspect_ae < 0.95),
-                        })
+                        _record_ae_event("polaroid_scatter", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
                 elif _slot_kind == "ripped_paper":
+                    _hl_u = _hl_ae or "QUÁ ĐỈNH!"
                     _render_one(
                         "VlogAeRippedPaperCutout",
                         {
                             "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
                             "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
-                            "headline": str(_pp.get("headline") or "QUÁ ĐỈNH!"),
+                            "headline": _hl_u,
                             "stickerTag": "ZINE CUT",
                             "accentColor": accent_color,
                             "secondaryColor": _sec_ac_ae,
@@ -12727,7 +12769,7 @@ def render_vlog_remotion_overlays(
                             "faceCy": _face_cy_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 1,
+                            "ui_v": 2,
                         },
                         f"ae_ripped_paper_{_ripped_papers_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -12735,9 +12777,11 @@ def render_vlog_remotion_overlays(
                         _ripped_papers_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _record_ae_event("ripped_paper", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
                 elif _slot_kind == "neon_hud":
+                    _hl_u = _hl_ae or "MAIN CHARACTER"
                     _nh_vibe = str(vd.get("content_vibe") or "").strip().lower()
                     _nh_stats = (
                         ("ĐỘ LẦY", 98, "ĐỘ CHỊU CHƠI", 96, "DRAMA", 92)
@@ -12750,7 +12794,7 @@ def render_vlog_remotion_overlays(
                         {
                             "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
                             "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
-                            "headline": str(_pp.get("headline") or "MAIN CHARACTER"),
+                            "headline": _hl_u,
                             "stat1Label": _nh_stats[0], "stat1Pct": _nh_stats[1],
                             "stat2Label": _nh_stats[2], "stat2Pct": _nh_stats[3],
                             "stat3Label": _nh_stats[4], "stat3Pct": _nh_stats[5],
@@ -12760,7 +12804,7 @@ def render_vlog_remotion_overlays(
                             "faceCy": _face_cy_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 2,
+                            "ui_v": 3,
                         },
                         f"ae_neon_hud_{_neon_huds_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -12768,9 +12812,11 @@ def render_vlog_remotion_overlays(
                         _neon_huds_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _record_ae_event("neon_hud", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
                 elif _slot_kind == "vhs_rewind":
+                    _hl_u = _hl_ae or "PAUSE LẠI!"
                     _mm_tc = int(_pt_t // 60)
                     _ss_tc = int(_pt_t % 60)
                     _ff_tc = int((_pt_t - int(_pt_t)) * 30)
@@ -12779,14 +12825,14 @@ def render_vlog_remotion_overlays(
                         {
                             "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
                             "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
-                            "headline": str(_pp.get("headline") or "PAUSE LẠI!"),
+                            "headline": _hl_u,
                             "timecode": f"{_mm_tc:02d}:{_ss_tc:02d}:{_ff_tc:02d}",
                             "accentColor": accent_color,
                             "sourceAspect": _src_aspect_ae,
                             "faceCy": _face_cy_ae,
                             "durationSec": _pt_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 1,
+                            "ui_v": 2,
                         },
                         f"ae_vhs_rewind_{_vhs_freezes_rendered + 1:02d}.webm", _pt_t, _pt_dur,
                     )
@@ -12794,9 +12840,11 @@ def render_vlog_remotion_overlays(
                         _vhs_freezes_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _record_ae_event("vhs_rewind", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
                 elif _slot_kind == "film_freeze":
+                    _hl_u = _hl_ae or "HIGHLIGHT!"
                     _ff_scene = f"SCENE {_cut_total + 1:02d}"
                     _ff_date = time.strftime("%b %Y").upper()
                     _render_one(
@@ -12804,7 +12852,7 @@ def render_vlog_remotion_overlays(
                         {
                             "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
                             "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
-                            "headline": str(_pp.get("headline") or "HIGHLIGHT!"),
+                            "headline": _hl_u,
                             "sceneTag": _ff_scene,
                             "dateStamp": _ff_date,
                             "accentColor": accent_color,
@@ -12820,21 +12868,211 @@ def render_vlog_remotion_overlays(
                         _film_freezes_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
                         _special_blocked.append((_pt_t, _pt_t + _pt_dur))
-                        _ae_overlay_events.append({
-                            "kind": "film_freeze", "start_sec": round(_pt_t, 2), "end_sec": round(_pt_t + _pt_dur, 2),
-                            "mid_sec": round(_pt_t + _pt_dur * 0.5, 2), "headline": str(_pp.get("headline") or "HIGHLIGHT!"),
-                            "source_portrait": bool(_src_aspect_ae and _src_aspect_ae < 0.95),
-                        })
+                        _record_ae_event("film_freeze", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
+                        if _pp.get("source_clip"):
+                            _used_ae_sources.add(str(_pp["source_clip"]))
+                elif _slot_kind == "comic_halftone":
+                    _hl_u = _hl_ae or "ỦA ALO?!"
+                    _render_one(
+                        "VlogAeComicHalftone",
+                        {
+                            "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
+                            "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
+                            "headline": _hl_u,
+                            "comicTag": "PLOT TWIST!",
+                            "accentColor": accent_color,
+                            "secondaryColor": _sec_ac_ae,
+                            "sourceAspect": _src_aspect_ae,
+                            "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
+                            "durationSec": _pt_dur,
+                            "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                            "ui_v": 1,
+                        },
+                        f"ae_comic_halftone_{_comic_halftones_rendered + 1:02d}.webm", _pt_t, _pt_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _comic_halftones_rendered += 1
+                        _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _record_ae_event("comic_halftone", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
+                        if _pp.get("source_clip"):
+                            _used_ae_sources.add(str(_pp["source_clip"]))
+                elif _slot_kind == "glass_receipt":
+                    _hl_u = _hl_ae or "HÓA ĐƠN KỶ NIỆM"
+                    _gr_vibe = str(vd.get("content_vibe") or "").strip().lower()
+                    _gr_items = (
+                        ("ĐỘ NGON THẬT", "9.5/10", "ĐỘ NO NÊ", "100%", "CHỐT QUÁN!")
+                        if _gr_vibe == "food_cafe"
+                        else ("ĐỘ VUI HỘI NÀY", "99%", "ĐỘ BẤT ỔN", "100%", "ĐÃ CHỐT!")
+                    )
+                    _render_one(
+                        "VlogAeGlassReceipt",
+                        {
+                            "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
+                            "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
+                            "headline": _hl_u,
+                            "item1Label": _gr_items[0], "item1Val": _gr_items[1],
+                            "item2Label": _gr_items[2], "item2Val": _gr_items[3],
+                            "totalLabel": "TỔNG KẾT", "totalVal": "VÔ GIÁ",
+                            "stampText": _gr_items[4],
+                            "accentColor": accent_color,
+                            "sourceAspect": _src_aspect_ae,
+                            "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
+                            "durationSec": _pt_dur,
+                            "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                            "ui_v": 1,
+                        },
+                        f"ae_glass_receipt_{_glass_receipts_rendered + 1:02d}.webm", _pt_t, _pt_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _glass_receipts_rendered += 1
+                        _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _record_ae_event("glass_receipt", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
+                        if _pp.get("source_clip"):
+                            _used_ae_sources.add(str(_pp["source_clip"]))
+                elif _slot_kind == "spotlight_dossier":
+                    _hl_u = _hl_ae or "NHÂN VẬT CHÍNH"
+                    _render_one(
+                        "VlogAeSpotlightDossier",
+                        {
+                            "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
+                            "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
+                            "headline": _hl_u,
+                            "roleTag": "HỒ SƠ NHÂN VẬT",
+                            "trait1": "Năng lượng 100%",
+                            "trait2": "Tâm điểm buổi tiệc",
+                            "ratingText": "10/10",
+                            "accentColor": accent_color,
+                            "secondaryColor": _sec_ac_ae,
+                            "sourceAspect": _src_aspect_ae,
+                            "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
+                            "durationSec": _pt_dur,
+                            "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                            "ui_v": 1,
+                        },
+                        f"ae_dossier_{_dossiers_rendered + 1:02d}.webm", _pt_t, _pt_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _dossiers_rendered += 1
+                        _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _record_ae_event("spotlight_dossier", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
+                        if _pp.get("source_clip"):
+                            _used_ae_sources.add(str(_pp["source_clip"]))
+                elif _slot_kind == "camera_viewfinder":
+                    _hl_u = _hl_ae or "BẮT TRỌN KHOẢNH KHẮC"
+                    _render_one(
+                        "VlogAeCameraViewfinder",
+                        {
+                            "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
+                            "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
+                            "headline": _hl_u,
+                            "recLabel": "REC · 4K 60P",
+                            "lensInfo": "F1.8 · ISO 200 · AF-C",
+                            "accentColor": "#22C55E",
+                            "sourceAspect": _src_aspect_ae,
+                            "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
+                            "durationSec": _pt_dur,
+                            "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                            "ui_v": 1,
+                        },
+                        f"ae_viewfinder_{_viewfinders_rendered + 1:02d}.webm", _pt_t, _pt_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _viewfinders_rendered += 1
+                        _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _record_ae_event("camera_viewfinder", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
+                        if _pp.get("source_clip"):
+                            _used_ae_sources.add(str(_pp["source_clip"]))
+                elif _slot_kind == "breaking_news":
+                    _hl_u = _hl_ae or "DIỄN BIẾN BẤT NGỜ"
+                    _render_one(
+                        "VlogAeBreakingNews",
+                        {
+                            "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
+                            "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
+                            "headline": _hl_u,
+                            "badgeText": "TIN KHẨN · LIVE",
+                            "tickerText": f"{_hl_u} · KHOẢNH KHẮC KHÔNG THỂ BỎ LỠ · ",
+                            "accentColor": "#DC2626",
+                            "sourceAspect": _src_aspect_ae,
+                            "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
+                            "durationSec": _pt_dur,
+                            "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                            "ui_v": 1,
+                        },
+                        f"ae_breaking_news_{_breaking_news_rendered + 1:02d}.webm", _pt_t, _pt_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _breaking_news_rendered += 1
+                        _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _record_ae_event("breaking_news", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
+                        if _pp.get("source_clip"):
+                            _used_ae_sources.add(str(_pp["source_clip"]))
+                elif _slot_kind == "scrapbook_tape":
+                    _hl_u = _hl_ae or "KỶ NIỆM KHÓ QUÊN"
+                    _render_one(
+                        "VlogAeScrapbookTape",
+                        {
+                            "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
+                            "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
+                            "headline": _hl_u,
+                            "memoryTag": "SCRAPBOOK",
+                            "dateStamp": time.strftime("%Y"),
+                            "accentColor": accent_color,
+                            "secondaryColor": _sec_ac_ae,
+                            "sourceAspect": _src_aspect_ae,
+                            "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
+                            "durationSec": _pt_dur,
+                            "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                            "ui_v": 1,
+                        },
+                        f"ae_scrapbook_{_scrapbooks_rendered + 1:02d}.webm", _pt_t, _pt_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _scrapbooks_rendered += 1
+                        _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _record_ae_event("scrapbook_tape", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
+                        if _pp.get("source_clip"):
+                            _used_ae_sources.add(str(_pp["source_clip"]))
+                elif _slot_kind == "cinema_letterbox":
+                    _hl_u = _hl_ae or "CAO TRÀO ĐIỆN ẢNH"
+                    _render_one(
+                        "VlogAeCinemaLetterbox",
+                        {
+                            "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
+                            "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
+                            "headline": _hl_u,
+                            "sceneTag": f"ACT {(_cut_total % 3) + 1:02d} · 2.39:1",
+                            "accentColor": accent_color,
+                            "sourceAspect": _src_aspect_ae,
+                            "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
+                            "durationSec": _pt_dur,
+                            "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
+                            "ui_v": 1,
+                        },
+                        f"ae_cinema_letterbox_{_cinema_letterboxes_rendered + 1:02d}.webm", _pt_t, _pt_dur,
+                    )
+                    if len(overlays) > _b_len:
+                        _cinema_letterboxes_rendered += 1
+                        _ae_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _special_blocked.append((_pt_t, _pt_t + _pt_dur))
+                        _record_ae_event("cinema_letterbox", _pt_t, _pt_dur, _hl_u, source_portrait=_is_port_ae)
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
                 else:
+                    _hl_u = _hl_ae or "LÊN ĐỒ CHÁY!"
                     _sp_dur = min(1.55, _pt_dur)
                     _render_one(
                         "VlogAeSplitCutout",
                         {
                             "bgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_bg_src.name}",
                             "fgSrc": f"_ae_popouts_tmp/{_ae_bucket}/{_fg_src.name}",
-                            "headline": str(_pp.get("headline") or "LÊN ĐỒ CHÁY!"),
+                            "headline": _hl_u,
                             "sublabel": "SPLIT CUT",
                             "accentColor": accent_color,
                             "secondaryColor": _sec_ac_ae,
@@ -12842,7 +13080,7 @@ def render_vlog_remotion_overlays(
                             "faceCy": _face_cy_ae, "faceCx": _face_cx_ae,
                             "durationSec": _sp_dur,
                             "width": ov_w, "height": ov_h, "aspectRatio": aspect_ratio,
-                            "ui_v": 5,
+                            "ui_v": 6,
                         },
                         f"ae_split_cutout_{_split_cutouts_rendered + 1:02d}.webm", _pt_t, _sp_dur,
                     )
@@ -12850,6 +13088,7 @@ def render_vlog_remotion_overlays(
                         _split_cutouts_rendered += 1
                         _ae_blocked.append((_pt_t, _pt_t + _sp_dur))
                         _special_blocked.append((_pt_t, _pt_t + _sp_dur))
+                        _record_ae_event("split_cutout", _pt_t, _sp_dur, _hl_u, source_portrait=_is_port_ae)
                         if _pp.get("source_clip"):
                             _used_ae_sources.add(str(_pp["source_clip"]))
         except Exception as _ae_cut_exc:
@@ -12866,8 +13105,10 @@ def render_vlog_remotion_overlays(
                     and (float(cl.get("timeline_end") or 0.0) - float(cl.get("timeline_start") or 0.0)) >= 1.8
                 ]
                 _fc_clips.sort(key=lambda cl: (1 if Path(str(cl.get("abs_path") or "")).name in _used_ae_sources else 0, float(cl.get("timeline_start") or 0.0)))
+                _spot_max_ae = 1 if stk_mode == "minimal" else 2
+                _fc_max_ae = 0 if stk_mode == "minimal" else 2
                 for _fci, _fcl in enumerate(_fc_clips):
-                    if _spotlights_rendered >= 2 and _face_callouts_rendered >= 2:
+                    if _spotlights_rendered >= _spot_max_ae and _face_callouts_rendered >= _fc_max_ae:
                         break
                     _ft_st = round(float(_fcl.get("timeline_start") or 0.0) + 0.15, 2)
                     _ft_dur = round(min(1.95, max(1.45, float(_fcl.get("timeline_end") or 0.0) - _ft_st - 0.15)), 2)
@@ -12895,7 +13136,7 @@ def render_vlog_remotion_overlays(
                     _xs = [float(p.get("x") or 50.0) for p in _track_pts]
                     _b_len = len(overlays)
                     _ft_total = _spotlights_rendered + _face_callouts_rendered
-                    _want_spot = (_ft_total % 2 == 0 and _spotlights_rendered < 2) or _face_callouts_rendered >= 2
+                    _want_spot = (_ft_total % 2 == 0 and _spotlights_rendered < _spot_max_ae) or _face_callouts_rendered >= _fc_max_ae
                     if _want_spot:
                         _sl_lbl, _sl_sc = _spot_labels[_spotlights_rendered % len(_spot_labels)]
                         _sp_d = min(1.85, _ft_dur)
@@ -12989,12 +13230,13 @@ def render_vlog_remotion_overlays(
                             _flash_compares_rendered += 1
                             _ae_blocked.append((_fcmp_t, _fcmp_t + _fcmp_dur))
                             _special_blocked.append((_fcmp_t, _fcmp_t + _fcmp_dur))
+                            _record_ae_event("flash_compare", _fcmp_t, _fcmp_dur, "LÚC ĐẦU / SAU ĐÓ")
         except Exception as _ae_cmp_exc:
             print(f"[AE Motion v77 WARN:flash_compare] {_ae_cmp_exc}", flush=True)
 
         # Animated Viral HUD Stat Ring (1–2× transparent upper-right cards on 45s+ clips)
         try:
-            if _want_mid_ae and total_dur >= 45.0:
+            if _want_mid_ae and stk_mode != "minimal" and total_dur >= 45.0:
                 _vibe_stat_key = str(vd.get("content_vibe") or "").strip().lower()
                 if _vibe_stat_key in ("vlog_genz", "travel_vlog", "outdoor_picnic"):
                     _stat_specs = [
@@ -13050,6 +13292,7 @@ def render_vlog_remotion_overlays(
                         _stat_counters_rendered += 1
                         _ae_blocked.append((_sc_t, _sc_t + _sc_dur))
                         _special_blocked.append((_sc_t, _sc_t + _sc_dur))
+                        _record_ae_event("stat_counter", _sc_t, _sc_dur, _sc_lbl)
         except Exception as _ae_stat_exc:
             print(f"[AE Motion v77 WARN:stat_counter] {_ae_stat_exc}", flush=True)
 
@@ -13067,7 +13310,8 @@ def render_vlog_remotion_overlays(
                     _ch_t = str(_ch.get("chapter_title") or _ch.get("title") or "").strip()
                     _ch_sub = str(_ch.get("chapter_subtitle") or "").strip()[:56]
                     if _ch_t and total_dur * 0.24 <= _ch_mid <= total_dur * 0.82:
-                        _lt_cands.append((round(_ch_mid, 2), f"PHẦN {_ci + 1:02d} · HIGHLIGHT", _ch_t[:42], _ch_sub))
+                        _ch_t_smart = _ae_fx.smart_vi_headline(_ch_t, max_words=6, max_chars=42, fallback=_ch_t[:42]) if _ae_fx is not None else _ch_t[:42]
+                        _lt_cands.append((round(_ch_mid, 2), f"PHẦN {_ci + 1:02d} · HIGHLIGHT", _ch_t_smart, _ch_sub))
                 if not _lt_cands and total_dur >= 50.0:
                     _lt_cands.append((round(total_dur * 0.50, 2), "BEHIND THE SCENES", "CẢNH ĐẮT GIÁ", "Khoảnh khắc thật không diễn lại được"))
                 _lt_dur = 2.4
@@ -13098,6 +13342,7 @@ def render_vlog_remotion_overlays(
                         _lower_thirds_rendered += 1
                         _ae_blocked.append((_lt_st, _lt_st + _lt_dur))
                         _special_blocked.append((_lt_st, _lt_st + _lt_dur))
+                        _record_ae_event("lower_third", _lt_st, _lt_dur, _lt_title)
         except Exception as _ae_lt_exc:
             print(f"[AE Motion v77 WARN:lower_third] {_ae_lt_exc}", flush=True)
 
@@ -13131,7 +13376,7 @@ def render_vlog_remotion_overlays(
                             "accentColor": accent_color,
                             "durationSec": _qt_dur,
                             "width": ov_w, "height": ov_h,
-                            "aspectRatio": aspect_ratio, "ui_v": 2,
+                            "aspectRatio": aspect_ratio, "ui_v": 3,
                         },
                         "ae_kinetic_quote_01.webm", _qt_st, _qt_dur,
                     )
@@ -13139,19 +13384,21 @@ def render_vlog_remotion_overlays(
                         _kinetic_quotes_rendered += 1
                         _ae_blocked.append((_qt_st, _qt_st + _qt_dur))
                         _special_blocked.append((_qt_st, _qt_st + _qt_dur))
+                        _record_ae_event("kinetic_quote", _qt_st, _qt_dur, _qt_txt)
                     break
         except Exception as _ae_q_exc:
             print(f"[AE Motion v77 WARN:kinetic_quote] {_ae_q_exc}", flush=True)
 
         # High-energy Glitch Whip-Pan Kinetic Title Card (1× on 40s+ clips, no face required)
         try:
-            if _want_mid_ae and total_dur >= 40.0:
+            if _want_mid_ae and stk_mode != "minimal" and total_dur >= 40.0:
                 _gw_chs = (chapter_script.get("chapters") if isinstance(chapter_script, dict) else None) or []
                 _gw_title = ""
                 _gw_sub = ""
                 for _gch in _gw_chs[1:] or _gw_chs:
                     if isinstance(_gch, dict) and str(_gch.get("chapter_title") or _gch.get("title") or "").strip():
-                        _gw_title = str(_gch.get("chapter_title") or _gch.get("title")).strip()[:28]
+                        _raw_gw = str(_gch.get("chapter_title") or _gch.get("title")).strip()
+                        _gw_title = _ae_fx.smart_vi_headline(_raw_gw, max_words=5, max_chars=28, fallback="CÚ BẺ LÁI!") if _ae_fx is not None else _raw_gw
                         _gw_sub = str(_gch.get("chapter_subtitle") or "").strip()[:42]
                         break
                 if not _gw_title:
@@ -13173,7 +13420,7 @@ def render_vlog_remotion_overlays(
                             "secondaryColor": _sec_ac_ae,
                             "durationSec": _gw_dur,
                             "width": ov_w, "height": ov_h,
-                            "aspectRatio": aspect_ratio, "ui_v": 1,
+                            "aspectRatio": aspect_ratio, "ui_v": 2,
                         },
                         "ae_glitch_whip_01.webm", _gw_t, _gw_dur,
                     )
@@ -13181,6 +13428,7 @@ def render_vlog_remotion_overlays(
                         _glitch_whips_rendered += 1
                         _ae_blocked.append((_gw_t, _gw_t + _gw_dur))
                         _special_blocked.append((_gw_t, _gw_t + _gw_dur))
+                        _record_ae_event("glitch_whip", _gw_t, _gw_dur, _gw_title)
         except Exception as _ae_gw_exc:
             print(f"[AE Motion v82 WARN:glitch_whip] {_ae_gw_exc}", flush=True)
 
@@ -13213,7 +13461,7 @@ def render_vlog_remotion_overlays(
                                 "secondaryColor": _sec_ac_ae,
                                 "durationSec": _tri_dur,
                                 "width": ov_w, "height": ov_h,
-                                "aspectRatio": aspect_ratio, "ui_v": 1,
+                                "aspectRatio": aspect_ratio, "ui_v": 2,
                             },
                             "ae_triptych_01.webm", _tri_t, _tri_dur,
                         )
@@ -13221,14 +13469,17 @@ def render_vlog_remotion_overlays(
                             _triptychs_rendered += 1
                             _ae_blocked.append((_tri_t, _tri_t + _tri_dur))
                             _special_blocked.append((_tri_t, _tri_t + _tri_dur))
+                            _record_ae_event("triptych", _tri_t, _tri_dur, "TOP 3 KHOẢNH KHẮC")
         except Exception as _ae_tri_exc:
             print(f"[AE Motion v86 WARN:triptych] {_ae_tri_exc}", flush=True)
 
         print(
-            f"[AE Motion v94] mihu_intros={_mihu_intros_rendered} props_3d={_props_3d_rendered} typo_v2={_typo_subs_rendered} hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
+            f"[AE Motion v120] mihu_intros={_mihu_intros_rendered} props_3d={_props_3d_rendered} typo_v2={_typo_subs_rendered} hook_intros={_hook_intros_rendered} popouts={_popouts_rendered} mag_covers={_mag_covers_rendered} "
             f"polaroids={_polaroid_scatters_rendered} ripped={_ripped_papers_rendered} neon_hud={_neon_huds_rendered} "
             f"vhs={_vhs_freezes_rendered} triptych={_triptychs_rendered} film_freezes={_film_freezes_rendered} "
-            f"split_cutouts={_split_cutouts_rendered} glitch_whips={_glitch_whips_rendered} flash_compares={_flash_compares_rendered} "
+            f"split_cutouts={_split_cutouts_rendered} comic={_comic_halftones_rendered} receipt={_glass_receipts_rendered} "
+            f"dossier={_dossiers_rendered} viewfinder={_viewfinders_rendered} news={_breaking_news_rendered} "
+            f"scrapbook={_scrapbooks_rendered} letterbox={_cinema_letterboxes_rendered} glitch_whips={_glitch_whips_rendered} flash_compares={_flash_compares_rendered} "
             f"stat_counters={_stat_counters_rendered} spotlights={_spotlights_rendered} face_callouts={_face_callouts_rendered} "
             f"lower_thirds={_lower_thirds_rendered} kinetic_quotes={_kinetic_quotes_rendered} ae_face_privacy={'ON' if _ae_fp_on else 'OFF'}",
             flush=True,
@@ -16621,7 +16872,7 @@ def render_longform_ffmpeg_vlog(
             _typo_mute_wins = [
                 (float(ov.get("start_sec") or 0.0), float(ov.get("start_sec") or 0.0) + float(ov.get("duration_sec") or 0.0))
                 for ov in valid_overlays
-                if any(k in str(ov.get("path") or "") for k in ("ae_typo_v2_", "ae_mag_cover_", "ae_popout_", "ae_film_freeze_"))
+                if any(k in str(ov.get("path") or "") for k in FULLSCREEN_AE_MUTE_PREFIXES)
                 and float(ov.get("duration_sec") or 0.0) > 0.1
             ]
             srt_to_ass_file(

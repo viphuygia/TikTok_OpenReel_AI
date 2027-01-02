@@ -91,7 +91,8 @@ export const VlogAeTriptychSlam: React.FC<VlogAeTriptychSlamProps> = ({
                   left: 14,
                   padding: '4px 10px',
                   borderRadius: 6,
-                  backgroundColor: 'rgba(8,10,18,0.82)',
+                  backgroundColor: 'rgba(12,16,28,0.68)',
+                  backdropFilter: 'blur(6px)',
                   color: borderCol,
                   fontFamily: "'JetBrains Mono', monospace",
                   fontWeight: 900,
@@ -119,9 +120,10 @@ export const VlogAeTriptychSlam: React.FC<VlogAeTriptychSlamProps> = ({
           gap: 6,
           padding: isLandscape ? '14px 36px' : '12px 26px',
           borderRadius: 16,
-          backgroundColor: 'rgba(8,10,18,0.90)',
+          backgroundColor: 'rgba(12,16,28,0.74)',
+          backdropFilter: 'blur(10px)',
           border: `3px solid ${accentColor}`,
-          boxShadow: `0 20px 50px rgba(0,0,0,0.85), 0 0 28px ${accentColor}44`,
+          boxShadow: `0 20px 50px rgba(0,0,0,0.65), 0 0 28px ${accentColor}44`,
           maxWidth: '86%',
         }}
       >
@@ -141,8 +143,10 @@ export const VlogAeTriptychSlam: React.FC<VlogAeTriptychSlamProps> = ({
           style={{
             fontFamily: "'Montserrat', 'Be Vietnam Pro', sans-serif",
             fontWeight: 900,
-            fontSize: isLandscape ? (cleanHeadline.length > 18 ? 42 : 54) : cleanHeadline.length > 18 ? 36 : 46,
-            lineHeight: 0.98,
+            fontSize: isLandscape
+              ? cleanHeadline.length > 22 ? 36 : cleanHeadline.length > 15 ? 44 : 52
+              : cleanHeadline.length > 22 ? 30 : cleanHeadline.length > 15 ? 36 : 44,
+            lineHeight: 1.02,
             color: '#FFFFFF',
             textTransform: 'uppercase',
             textAlign: 'center',

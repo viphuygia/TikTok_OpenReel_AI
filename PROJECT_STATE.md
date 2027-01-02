@@ -1,6 +1,16 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.10` · 02/01/2027)
+## Automated 5-Gate AI Video QA, Config Parity Contract & AE Suite 15 (`v119.0`–`v120.0` · 02/01/2027)
+
+- **`v120.0` (AE Suite 15 Cutout · Tổng 26 Composition AE + Gỡ toàn bộ 5 chốt khóa cứng + Kiểm chứng ảnh PNG thật):**
+  - **7 mẫu AE cũ nâng chuẩn sáng & responsive:** `VlogAeRippedPaperCutout` (`ui_v 1→2`), `VlogAeNeonCyberHud` (`ui_v 2→3`), `VlogAeVHSRewindFreeze` (`ui_v 1→2`), `VlogAeSplitCutout` (`ui_v 5→6`, bỏ cắt `ellipsis`/`nowrap`), `VlogAeKineticQuote` (`ui_v 2→3`), `VlogAeGlitchWhipTitle` (`ui_v 1→2`), `VlogAeTriptychSlam` (`ui_v 1→2`).
+  - **7 mẫu AE Cutout mới (CSS/SVG thuần, siêu nhẹ, sáng trong, orientation-safe & head-safe):**
+    `VlogAeComicHalftone`, `VlogAeGlassReceipt`, `VlogAeSpotlightDossier`, `VlogAeCameraViewfinder`, `VlogAeBreakingNews`, `VlogAeScrapbookTape`, `VlogAeCinemaLetterbox` — đã export trong `types.ts` và đăng ký đầy đủ trong `Root.tsx`.
+  - **Gỡ 5 chốt khóa cứng:**
+    - `scripts/ae_motion_fx.py`: mở khóa `_NO_POPOUT_VIBES = set()`, thêm `ALL_AE_CUTOUT_STYLES` (15 kiểu) + `VIBE_CUTOUT_POOLS` + `select_cutout_styles_for_vibe()` để vibe điện ảnh/hoài niệm (`cinematic_deep`, `retro_nostalgia`, `docu_natgeo`...) chạy nhóm tinh tế, không dính comic/neon.
+    - `scripts/longform_vlog.py`: gom `FULLSCREEN_AE_MUTE_PREFIXES` (ẩn phụ đề ASS đúng mili-giây cho đủ 15 cutout + toàn bộ AE toàn màn hình); mở `sticker_density="minimal"` chạy 2 cutout nhẹ + 1 spotlight; nâng trần hợp lý (`normal` ≥90s: 4, `rich/meme` ≥110s: 7); thêm `_record_ae_event()` phủ đủ toàn bộ AE; đổi cắt cứng `[:28]`/`[:42]` ở `GlitchWhipTitle`/`CinematicLowerThird` sang `smart_vi_headline()`; sửa cờ Remotion 4 `bundle --out-dir` để tái dùng 1 bundle/job thay vì fallback re-bundle lặp lại.
+    - `scripts/video_qa.py`: nâng trần `MiHu Agent` (`ae_overlay_events[:24]`, `eff_ae_events[:18]`).
+  - **Kiểm chứng:** `npx tsc --noEmit` exit `0`; **18 ảnh PNG thật** (`remotion still` ở `16:9` pillarbox & `9:16`) đã soi trực tiếp bằng mắt và tinh chỉnh sạch `GlassReceipt` (tách con dấu `ĐÃ CHỐT!` khỏi `#2026`), `SpotlightDossier`/`NeonCyberHud` (thu gọn nhãn trái), `ScrapbookTape` (tách badge khỏi Washi tape); toàn bộ unit test (`test_v120_*`) chạy sạch.
 
 - **`v119.10` (Vá 4 mục tự kiểm tra từ `v119.8`/`v119.9`):**
   - `scripts/webapp/app.py`:

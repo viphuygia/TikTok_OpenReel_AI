@@ -55,11 +55,13 @@ export const VlogAeRippedPaperCutout: React.FC<VlogAeRippedPaperCutoutProps> = (
   const paperX = interpolate(enter, [0, 1], [-width * 0.6, 0]);
   const fgScale = interpolate(enterFg, [0, 1], [0.92, 1.15]) + interpolate(frame, [0, durationInFrames], [0, 0.025]);
   const cleanHeadline = String(headline || 'QUÁ ĐỈNH!').trim().toUpperCase();
-  const titleSize = isLandscape ? (cleanHeadline.length > 14 ? 54 : 68) : cleanHeadline.length > 14 ? 48 : 60;
+  const titleSize = isLandscape
+    ? cleanHeadline.length > 20 ? 44 : cleanHeadline.length > 14 ? 54 : 66
+    : cleanHeadline.length > 20 ? 36 : cleanHeadline.length > 14 ? 46 : 56;
 
   return (
     <AbsoluteFill style={{ opacity: masterOpacity, overflow: 'hidden', backgroundColor: '#0E0D0B' }}>
-      <AbsoluteFill style={{ filter: 'blur(12px) brightness(0.42) saturate(0.88)', transform: 'scale(1.08)' }}>
+      <AbsoluteFill style={{ filter: 'blur(7px) brightness(0.68) saturate(1.06)', transform: 'scale(1.05)' }}>
         {bgSrc ? <Img src={staticFile(bgSrc)} style={bgImgStyle} /> : null}
       </AbsoluteFill>
 

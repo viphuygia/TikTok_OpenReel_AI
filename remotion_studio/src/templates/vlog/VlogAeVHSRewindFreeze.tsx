@@ -60,8 +60,8 @@ export const VlogAeVHSRewindFreeze: React.FC<VlogAeVHSRewindFreezeProps> = ({
       {/* Desaturated retro VHS background */}
       <AbsoluteFill
         style={{
-          transform: `translateX(${jitterX.toFixed(1)}px) scale(1.06)`,
-          filter: 'blur(5px) grayscale(0.68) contrast(1.18) brightness(0.56)',
+          transform: `translateX(${jitterX.toFixed(1)}px) scale(1.05)`,
+          filter: 'blur(4px) grayscale(0.30) contrast(1.08) brightness(0.70)',
         }}
       >
         {bgSrc ? <Img src={staticFile(bgSrc)} style={bgImgStyle} /> : null}
@@ -70,7 +70,7 @@ export const VlogAeVHSRewindFreeze: React.FC<VlogAeVHSRewindFreezeProps> = ({
       {/* CRT scanlines */}
       <AbsoluteFill
         style={{
-          backgroundImage: 'repeating-linear-gradient(0deg, rgba(0,0,0,0.34) 0px, rgba(0,0,0,0.34) 2px, transparent 2px, transparent 5px)',
+          backgroundImage: 'repeating-linear-gradient(0deg, rgba(0,0,0,0.14) 0px, rgba(0,0,0,0.14) 2px, transparent 2px, transparent 5px)',
           pointerEvents: 'none',
         }}
       />
@@ -151,9 +151,10 @@ export const VlogAeVHSRewindFreeze: React.FC<VlogAeVHSRewindFreezeProps> = ({
           transform: `translate(-50%, ${((1 - enter) * 20).toFixed(1)}px)`,
           padding: isLandscape ? '12px 34px' : '10px 24px',
           borderRadius: 10,
-          backgroundColor: 'rgba(8,10,16,0.88)',
+          backgroundColor: 'rgba(14,18,30,0.74)',
+          backdropFilter: 'blur(10px)',
           border: `2.5px solid ${accentColor}`,
-          boxShadow: '0 14px 36px rgba(0,0,0,0.82)',
+          boxShadow: '0 14px 36px rgba(0,0,0,0.62)',
           maxWidth: '86%',
         }}
       >
@@ -161,8 +162,10 @@ export const VlogAeVHSRewindFreeze: React.FC<VlogAeVHSRewindFreezeProps> = ({
           style={{
             fontFamily: "'Montserrat', 'Be Vietnam Pro', sans-serif",
             fontWeight: 900,
-            fontSize: isLandscape ? (cleanHeadline.length > 14 ? 50 : 62) : cleanHeadline.length > 14 ? 42 : 52,
-            lineHeight: 0.96,
+            fontSize: isLandscape
+              ? cleanHeadline.length > 20 ? 42 : cleanHeadline.length > 14 ? 50 : 60
+              : cleanHeadline.length > 20 ? 34 : cleanHeadline.length > 14 ? 42 : 50,
+            lineHeight: 1.0,
             color: accentColor,
             textTransform: 'uppercase',
             textAlign: 'center',
