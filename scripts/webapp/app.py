@@ -6859,6 +6859,9 @@ def api_longform_save(req: LongformStateSaveReq):
         except Exception:
             existing_cfg = {}
     updates = dict(req.config or {})
+    # photo_cards is exclusively owned by /api/projects/{pid}/photo-cards* endpoints;
+    # generic modal form saves must NEVER overwrite or wipe saved photo cards.
+    updates.pop("photo_cards", None)
     if "trailer_next_project_id" in updates:
         target = _series_trailer_target(pid, existing_cfg)
         submitted = updates.pop("trailer_next_project_id")
@@ -12820,6 +12823,13 @@ def _execute_longform_vlog_pipeline(
             "speaker_badge_style": str(getattr(req, "speaker_badge_style", "arrow_handdrawn") or "arrow_handdrawn"),
         }
         if not is_smoke_test and not is_tail_review and qa_heal_attempt == 0:
+            if lf_cfg_file.exists():
+                try:
+                    _latest_disk_cfg = json.loads(lf_cfg_file.read_text(encoding="utf-8-sig"))
+                    if isinstance(_latest_disk_cfg, dict) and isinstance(_latest_disk_cfg.get("photo_cards"), list):
+                        saved_lf_cfg["photo_cards"] = _latest_disk_cfg["photo_cards"]
+                except Exception:
+                    pass
             if "16:9" in aspect_list:
                 saved_lf_cfg["portrait_landscape_mode"] = portrait_layout["mode"]
                 saved_lf_cfg["portrait_landscape_overrides"] = portrait_layout["overrides"]

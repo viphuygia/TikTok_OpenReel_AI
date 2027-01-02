@@ -5258,6 +5258,52 @@ class PipelineSmokeTests(unittest.TestCase):
             self.assertNotIn("Câu giữa trùng banner", ass_txt)
             self.assertIn("Câu cuối", ass_txt)
 
+    def test_v1196_photo_cards_protected_from_longform_save_and_ui_sync(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from webapp import app as webapp_app
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "p_pc"
+            pc_dir = proj / "04_workspace" / "photo_cards"
+            pc_dir.mkdir(parents=True, exist_ok=True)
+            (pc_dir / "pc_test_1.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 64)
+
+            with patch.object(webapp_app, "get_project_root", return_value=proj):
+                saved_pc = webapp_app.api_save_project_photo_cards(
+                    "p_pc",
+                    {"photo_cards": [{"id": "pc_test_1", "filename": "pc_test_1.jpg", "enabled": True}]},
+                )
+                self.assertEqual(len(saved_pc["photo_cards"]), 1)
+
+                # Generic modal form save passing stale photo_cards: [] MUST NOT wipe saved photo cards
+                res = webapp_app.api_longform_save(
+                    webapp_app.LongformStateSaveReq(
+                        project_id="p_pc",
+                        config={"vlog_title": "New Title", "photo_cards": []},
+                    )
+                )
+                self.assertTrue(res["ok"])
+                disk_cfg = json.loads((proj / "04_workspace" / "longform_config.json").read_text(encoding="utf-8-sig"))
+                self.assertEqual(disk_cfg["vlog_title"], "New Title")
+                self.assertEqual(len(disk_cfg["photo_cards"]), 1)
+                self.assertEqual(disk_cfg["photo_cards"][0]["filename"], "pc_test_1.jpg")
+
+        html = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        # 1. Global change auto-save excludes #wrap-photo-cards
+        self.assertIn("#shortform-projects-box, #wrap-photo-cards", html)
+        # 2. Both saveCurrentProjectConfig and saveProjectCastConfigNow strip photo_cards
+        self.assertGreaterEqual(html.count("delete savePayload.photo_cards;"), 2)
+        # 3. loadLongformClips immediately refreshes photo cards badge & list
+        lf_s = html.find("async function loadLongformClips(")
+        lf_e = html.find("function getPortraitLandscapeConfig(", lf_s)
+        self.assertIn("loadProjectPhotoCards(pid)", html[lf_s:lf_e])
+        # 4. Sync helper & race-condition guard exist
+        self.assertIn("function _syncPhotoCardsState(", html)
+        self.assertIn("if (seq !== _photoCardsLoadSeq || pid !== _activePhotoCardsPid()) return;", html)
+
 
 if __name__ == "__main__":
     unittest.main()

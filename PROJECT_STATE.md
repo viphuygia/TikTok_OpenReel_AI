@@ -1,6 +1,12 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.5` · 02/01/2027)
+## Automated 5-Gate AI Video QA, Config Parity Contract & Voice Fixes (`v119.0`–`v119.6` · 02/01/2027)
+
+- **`v119.6` (Chặn triệt để lỗi mất danh sách `photo_cards` khi auto-save modal & tự đồng bộ badge ảnh theo project):**
+  - `scripts/webapp/app.py`: `api_longform_save()` bỏ qua khóa `photo_cards` (`updates.pop("photo_cards", None)`) — `photo_cards` chỉ do bộ endpoint `/api/projects/{pid}/photo-cards*` quản lý; lúc pipeline ghi `saved_lf_cfg` bảo toàn bản `photo_cards` mới nhất trên đĩa.
+  - `scripts/webapp/static/index.html`: loại bỏ `photo_cards` khỏi payload lưu của `saveCurrentProjectConfig()` & `saveProjectCastConfigNow()`; thêm `#wrap-photo-cards` vào danh sách loại trừ của listener `change` auto-save chung; thêm `_syncPhotoCardsState()`, khóa chống race-condition đổi project (`_projectPhotoCardsPid` / `_photoCardsLoadSeq`), và gọi `loadProjectPhotoCards(pid)` ngay trong `loadLongformClips()` để mở modal là thấy đúng số ảnh & danh sách.
+  - Đã khôi phục 12 ảnh sáng `02/01 09:48–09:51` (`pc_1798858*.jpg`) vào `projects/2026_yep_opswat/04_workspace/longform_config.json` (không xóa bất kỳ file ảnh nào trên đĩa).
+  - `scripts/test_pipeline_smoke.py`: thêm `test_v1196_photo_cards_protected_from_longform_save_and_ui_sync` (**`153/153`** OK, inline JS 3/3 OK, Playwright 3 viewport `0` lỗi / `0px` overflow / `anySaveWithPhotoCards=false`).
 
 - **`v119.4` + `v119.5` (Diệt lỗi "khúc đầu chơi trì", khóa tỷ trọng 1 clip, nâng cấp AI Review `qa_rubric_v2` & chế độ `auto_heal` "Chiêu cuối"):**
   - `scripts/golden_moments.py`: loại `"khen"` khỏi `_SPEECH_RE`, chặn câu mô tả thuần hình ảnh (`"Có cảnh nữ đầm đen xinh..."`) kích hoạt nhầm `Golden Moment` trừ khi có tín hiệu nói/hát/cười/giữ âm gốc; thêm bộ lọc `_is_garbled_transcript()` loại ảo giác Whisper lặp; mở rộng `_VI_STOPWORDS`; giới hạn tối đa 1 Golden Moment trong 25% đầu danh sách clip.

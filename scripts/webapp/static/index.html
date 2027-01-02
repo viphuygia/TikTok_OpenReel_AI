@@ -15414,6 +15414,7 @@
         if (typeof refreshInsertPairHints === 'function') refreshInsertPairHints();
         toggleOverviewTrailerUi();
         showLongformTimeline(pid);
+        if (typeof loadProjectPhotoCards === 'function') loadProjectPhotoCards(pid);
       } catch (e) {
         if (pageRequest === state.longformPageRequest) showLongformTimeline(pid, 'Lỗi tải timeline. Bấm Làm mới để thử lại.');
       }
@@ -15928,6 +15929,7 @@
       delete savePayload.plate_blur_mode;
       delete savePayload.plate_blur_style;
       delete savePayload.plate_blur_ids;
+      delete savePayload.photo_cards;
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang lưu...'; }
       try {
         await api('/api/longform/save', {
@@ -15975,6 +15977,7 @@
       delete savePayload.plate_blur_mode;
       delete savePayload.plate_blur_style;
       delete savePayload.plate_blur_ids;
+      delete savePayload.photo_cards;
       delete savePayload.trailer_next_project_id;
       try {
         await api('/api/longform/save', {
@@ -16006,7 +16009,7 @@
       if (el.id && _AUTO_SAVE_SKIP_IDS.has(el.id)) return;
       const modal = document.getElementById('auto-pipeline-modal');
       if (!modal || modal.classList.contains('hidden') || !modal.contains(el)) return;
-      if (el.closest('#auto-project-checklist, #longform-clip-list, #longform-trailer-clip-picker, #longform-multi-proj-box, #shortform-projects-box')) return;
+      if (el.closest('#auto-project-checklist, #longform-clip-list, #longform-trailer-clip-picker, #longform-multi-proj-box, #shortform-projects-box, #wrap-photo-cards')) return;
       scheduleSaveProjectCastConfig();
     });
 
@@ -16040,8 +16043,19 @@
 
     let _castSaveTimer = null;
     let _projectPhotoCards = [];
+    let _projectPhotoCardsPid = '';
+    let _photoCardsLoadSeq = 0;
     let _projectAvailImages = [];
     let _photoCardsSaveTimer = null;
+
+    function _syncPhotoCardsState(pid, cards) {
+      const next = Array.isArray(cards) ? cards : [];
+      _projectPhotoCards = next;
+      _projectPhotoCardsPid = String(pid || '');
+      if (_projectPhotoCardsPid && state.projConfigMap && state.projConfigMap[_projectPhotoCardsPid]) {
+        state.projConfigMap[_projectPhotoCardsPid].photo_cards = next;
+      }
+    }
 
     function _activePhotoCardsPid() {
       const sel = (typeof getSelectedAutoProjects === 'function' ? getSelectedAutoProjects() : []) || [];
@@ -16055,14 +16069,23 @@
       el.className = isErr ? 'text-[11px] text-rose-300' : 'text-[11px] text-emerald-300';
     }
 
-    async function loadProjectPhotoCards() {
-      const pid = _activePhotoCardsPid();
+    async function loadProjectPhotoCards(explicitPid = '') {
+      const pid = String(explicitPid || _activePhotoCardsPid() || '').trim();
       if (!pid) return;
+      if (pid !== _projectPhotoCardsPid) {
+        _projectPhotoCards = [];
+        _projectAvailImages = [];
+        _projectPhotoCardsPid = pid;
+        document.getElementById('photo-cards-picker')?.classList.add('hidden');
+        renderProjectPhotoCards();
+      }
+      const seq = ++_photoCardsLoadSeq;
       try {
         const res = await fetch(`/api/projects/${encodeURIComponent(pid)}/photo-cards`);
         if (!res.ok) return;
         const data = await res.json();
-        _projectPhotoCards = Array.isArray(data.photo_cards) ? data.photo_cards : [];
+        if (seq !== _photoCardsLoadSeq || pid !== _activePhotoCardsPid()) return;
+        _syncPhotoCardsState(pid, data.photo_cards);
         _projectAvailImages = Array.isArray(data.available_images) ? data.available_images : [];
         renderProjectPhotoCards();
       } catch (_e) {}
@@ -16152,8 +16175,9 @@
         renderProjectPhotoCards();
       }
       if (field === 'enabled') renderProjectPhotoCards();
+      const ownerPid = _projectPhotoCardsPid || _activePhotoCardsPid();
       clearTimeout(_photoCardsSaveTimer);
-      _photoCardsSaveTimer = setTimeout(saveProjectPhotoCards, 400);
+      _photoCardsSaveTimer = setTimeout(() => saveProjectPhotoCards(ownerPid), 400);
     }
 
     async function importProjectPhotoCardFromRaw(relPath) {
@@ -16167,7 +16191,7 @@
         });
         const data = await res.json();
         if (res.ok && data.photo_cards) {
-          _projectPhotoCards = data.photo_cards;
+          _syncPhotoCardsState(pid, data.photo_cards);
           renderProjectPhotoCards();
           if (typeof showToast === 'function') showToast('Đã đưa ảnh vào Polaroid / Ending của project!', 'ok');
           else alert('Đã đưa ảnh vào video!');
@@ -16186,19 +16210,23 @@
       _projectPhotoCards[idx] = _projectPhotoCards[target];
       _projectPhotoCards[target] = tmp;
       renderProjectPhotoCards();
-      saveProjectPhotoCards();
+      saveProjectPhotoCards(_projectPhotoCardsPid || _activePhotoCardsPid());
     }
 
-    async function saveProjectPhotoCards() {
-      const pid = _activePhotoCardsPid();
-      if (!pid) return;
+    async function saveProjectPhotoCards(explicitPid = '') {
+      const pid = String(explicitPid || _projectPhotoCardsPid || _activePhotoCardsPid() || '').trim();
+      if (!pid || pid !== _projectPhotoCardsPid) return;
       try {
         const res = await fetch(`/api/projects/${encodeURIComponent(pid)}/photo-cards`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ photo_cards: _projectPhotoCards }),
         });
-        if (res.ok) _setPhotoCardsStatus('Đã lưu theo project');
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (Array.isArray(data.photo_cards)) _syncPhotoCardsState(pid, data.photo_cards);
+          _setPhotoCardsStatus('Đã lưu theo project');
+        }
       } catch (_e) {
         _setPhotoCardsStatus('Lỗi lưu ảnh', true);
       }
@@ -16217,7 +16245,7 @@
           const res = await fetch(`/api/projects/${encodeURIComponent(pid)}/photo-cards/upload`, { method: 'POST', body: fd });
           const data = await res.json();
           if (res.ok && data.photo_cards) {
-            _projectPhotoCards = data.photo_cards;
+            _syncPhotoCardsState(pid, data.photo_cards);
             added++;
           } else {
             _setPhotoCardsStatus(data.detail || `Không thêm được ${f.name}`, true);
@@ -16324,7 +16352,7 @@
         });
         const data = await res.json();
         if (res.ok && data.photo_cards) {
-          _projectPhotoCards = data.photo_cards;
+          _syncPhotoCardsState(pid, data.photo_cards);
           renderProjectPhotoCards();
           _setPhotoCardsStatus('Đã thêm ảnh từ project');
         } else {
@@ -16342,7 +16370,7 @@
         const res = await fetch(`/api/projects/${encodeURIComponent(pid)}/photo-cards/${encodeURIComponent(cardId)}`, { method: 'DELETE' });
         const data = await res.json();
         if (res.ok && data.photo_cards) {
-          _projectPhotoCards = data.photo_cards;
+          _syncPhotoCardsState(pid, data.photo_cards);
           renderProjectPhotoCards();
           _setPhotoCardsStatus('Đã xóa ảnh');
         }
