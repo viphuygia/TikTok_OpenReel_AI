@@ -5012,6 +5012,49 @@ class PipelineSmokeTests(unittest.TestCase):
         self.assertIn("_story_polish_vibes", lf_src)
         self.assertIn('"+soul"', lf_src)
 
+    def test_v1190_automated_5gate_video_qa_and_batch_blocker_isolation(self) -> None:
+        """v119.0: Automated 5-Gate Video QA (Stop-on-Blocker), masked contact sheet, local_only & batch isolation."""
+        import video_qa as _vqa
+
+        # 1. Schema & Gate 2/3 contracts
+        g2 = _vqa.evaluate_gate2_voice(
+            {
+                "fallback_counts": {"gemini_to_edge": 1},
+                "line_records": [
+                    {"chapter": 1, "line": 1, "speaker": "A", "emotion": "neutral", "requested_engine": "gemini_tts", "actual_engine": "edge_tts", "rpd_exhausted": True}
+                ],
+                "rpd_exhausted": True,
+            },
+            speaker_voices={"A": "gemini_leda_nu_tre"},
+        )
+        self.assertEqual(g2["status"], "BLOCK")
+        self.assertTrue(g2["metrics"]["rpd_exhausted"])
+        self.assertIn(g2["issues"][0]["retry_action"], _vqa.VALID_RETRY_ACTIONS)
+        self.assertEqual(g2["issues"][0]["target_ref"]["speaker"], "A")
+
+        g3 = _vqa.evaluate_gate3_privacy(
+            [{"clip_id": "seg_0001", "total_frames": 900, "fps": 30.0, "face_detected_frames": 20, "ai_face_3d_requested_frames": 20, "gaussian_fallback_frames": 9, "flicker_transitions": 0, "max_blur_streak_frames": 10}],
+            face_blur_enabled=True,
+            face_blur_style="ai_face_3d",
+        )
+        self.assertEqual(g3["status"], "BLOCK")
+        self.assertAlmostEqual(g3["metrics"]["blur_ratio_on_face_frames"], 0.45, places=4)
+
+        # 2. UI & Backend wiring invariants
+        html_src = (SCRIPTS_DIR / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="ai-review-modal"', html_src)
+        self.assertIn('id="auto-qa-gate-mode"', html_src)
+        self.assertIn('id="chk-qa-local-only"', html_src)
+        self.assertIn("openOutputAiReviewModal(", html_src)
+        self.assertIn("overrideBlockedAttention(", html_src)
+        self.assertIn("🤖 AI Review Video", html_src)
+
+        app_src = (SCRIPTS_DIR / "webapp" / "app.py").read_text(encoding="utf-8")
+        self.assertIn("class PipelineGateBlockedError", app_src)
+        self.assertIn('@app.post("/api/outputs/ai-review")', app_src)
+        self.assertIn('@app.get("/api/outputs/qa-contact-sheet")', app_src)
+        self.assertIn("override_qa_gate", app_src)
+
 
 if __name__ == "__main__":
     unittest.main()

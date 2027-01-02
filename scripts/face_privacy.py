@@ -2489,6 +2489,7 @@ def _apply_roi_mask(
     frame_idx: int = 0,
     fps: float = 30.0,
     face_model: str = "pixar_girl_sweet",
+    frame_stats: dict[str, int] | None = None,
 ) -> None:
     fh, fw = frame.shape[:2]
 
@@ -2509,21 +2510,34 @@ def _apply_roi_mask(
         if rw < 6 or rh < 6:
             continue
 
+        if frame_stats is not None:
+            frame_stats["valid_boxes"] = frame_stats.get("valid_boxes", 0) + 1
+
         if box_style == "emoji":
             _draw_emoji_in_box(cv2, frame, x1, y1, x2, y2, icon_id, box_i=box_i, frame_idx=frame_idx, fps=fps)
+            if frame_stats is not None:
+                frame_stats["emoji_used"] = frame_stats.get("emoji_used", 0) + 1
             continue
 
         if box_style == "ai_face_3d":
+            if frame_stats is not None:
+                frame_stats["ai_3d_req"] = frame_stats.get("ai_3d_req", 0) + 1
             try:
                 import face_swap_3d as _fs3d
                 if _fs3d.swap_face_in_roi(cv2, frame, (x1c, y1c, x2c, y2c), model_id=box_model, hint_kps=box_kps):
+                    if frame_stats is not None:
+                        frame_stats["ai_3d_ok"] = frame_stats.get("ai_3d_ok", 0) + 1
                     continue
             except Exception:
                 pass
             # Fall back to smooth Gaussian blur (or pixelate) on steep profiles instead of flashing an emoji sticker.
             eff_fallback_style = "pixelate" if style == "pixelate" else "gaussian"
+            if frame_stats is not None:
+                frame_stats["gauss_fallback"] = frame_stats.get("gauss_fallback", 0) + 1
         else:
             eff_fallback_style = box_style
+            if frame_stats is not None:
+                frame_stats["blur_direct"] = frame_stats.get("blur_direct", 0) + 1
 
         roi = frame[y1c:y2c, x1c:x2c]
         if eff_fallback_style == "pixelate":
@@ -3193,12 +3207,29 @@ def apply_face_privacy_to_clip(
     project_root: Path,
     override_cfg: dict[str, Any] | None = None,
     ffmpeg_bin: str = "ffmpeg",
+    stats_out: dict[str, Any] | None = None,
 ) -> bool:
     """
     Detect, track & mask selected (or bystander) faces and/or license plates inside `clip_path` in-place.
     Returns True if masking was applied, False if skipped (disabled or no target regions found).
+    When `stats_out` dict is passed, populates exact face-frame masking telemetry (for Gate 3 QA).
     """
     clip_path = Path(clip_path)
+    if isinstance(stats_out, dict):
+        stats_out.update(
+            {
+                "clip_id": clip_path.name,
+                "total_frames": 0,
+                "fps": 30.0,
+                "face_detected_frames": 0,
+                "ai_face_3d_requested_frames": 0,
+                "ai_face_3d_success_frames": 0,
+                "gaussian_fallback_frames": 0,
+                "flicker_transitions": 0,
+                "max_blur_streak_frames": 0,
+                "max_blur_streak_sec": 0.0,
+            }
+        )
     if not clip_path.exists() or not clip_path.is_file():
         return False
 
@@ -3515,6 +3546,15 @@ def apply_face_privacy_to_clip(
     )
     broken_pipe = False
     last_frame: np.ndarray | None = None
+    _st_face_frames = 0
+    _st_3d_req_frames = 0
+    _st_3d_ok_frames = 0
+    _st_gauss_fb_frames = 0
+    _st_flickers = 0
+    _st_cur_blur_streak = 0
+    _st_max_blur_streak = 0
+    _st_last_3d_mode: str | None = None
+    _st_last_3d_fi = -10
     try:
         fi = 0
         while True:
@@ -3527,7 +3567,36 @@ def apply_face_privacy_to_clip(
                 frame = cv2.resize(frame, (orig_w, orig_h), interpolation=cv2.INTER_LINEAR)
             boxes = frame_boxes.get(fi)
             if boxes:
-                _apply_roi_mask(cv2, frame, boxes, style, frame_idx=fi, fps=_out_fps, face_model=face_model)
+                f_st: dict[str, int] = {}
+                _apply_roi_mask(
+                    cv2,
+                    frame,
+                    boxes,
+                    style,
+                    frame_idx=fi,
+                    fps=_out_fps,
+                    face_model=face_model,
+                    frame_stats=f_st,
+                )
+                if f_st.get("valid_boxes", 0) > 0:
+                    _st_face_frames += 1
+                if f_st.get("ai_3d_req", 0) > 0:
+                    _st_3d_req_frames += 1
+                    is_fb = f_st.get("gauss_fallback", 0) > 0
+                    if is_fb:
+                        _st_gauss_fb_frames += 1
+                        _st_cur_blur_streak = (_st_cur_blur_streak + 1) if (fi - _st_last_3d_fi <= 2 and _st_last_3d_mode == "blur") else 1
+                        if _st_cur_blur_streak > _st_max_blur_streak:
+                            _st_max_blur_streak = _st_cur_blur_streak
+                        cur_mode = "blur"
+                    else:
+                        _st_3d_ok_frames += 1
+                        _st_cur_blur_streak = 0
+                        cur_mode = "3d"
+                    if _st_last_3d_mode is not None and cur_mode != _st_last_3d_mode and (fi - _st_last_3d_fi) <= 3:
+                        _st_flickers += 1
+                    _st_last_3d_mode = cur_mode
+                    _st_last_3d_fi = fi
             pboxes = plate_frame_boxes.get(fi)
             if pboxes:
                 _apply_plate_mask(cv2, frame, pboxes, plate_style)
@@ -3541,6 +3610,21 @@ def apply_face_privacy_to_clip(
                     broken_pipe = True
                     break
             fi += 1
+        if isinstance(stats_out, dict):
+            stats_out.update(
+                {
+                    "clip_id": clip_path.name,
+                    "total_frames": int(fi),
+                    "fps": round(float(_out_fps), 3),
+                    "face_detected_frames": int(_st_face_frames),
+                    "ai_face_3d_requested_frames": int(_st_3d_req_frames),
+                    "ai_face_3d_success_frames": int(_st_3d_ok_frames),
+                    "gaussian_fallback_frames": int(_st_gauss_fb_frames),
+                    "flicker_transitions": int(_st_flickers),
+                    "max_blur_streak_frames": int(_st_max_blur_streak),
+                    "max_blur_streak_sec": round(_st_max_blur_streak / max(1.0, float(_out_fps)), 2),
+                }
+            )
         if (
             not broken_pipe
             and expected_frames > 0

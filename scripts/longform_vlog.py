@@ -7498,7 +7498,9 @@ def build_longform_voice_and_srt(
     )
     _vieneu_auto_tag_countdown = 0
     _voice_engine_counts: dict[str, int] = {"vieneu": 0, "vietvoice": 0, "f5": 0, "edge": 0, "gemini": 0, "piper": 0}
-    _fallback_counts: dict[str, int] = {"gemini_to_edge": 0, "vieneu_to_f5": 0, "vietvoice_to_edge": 0}
+    _fallback_counts: dict[str, int] = {"gemini_to_edge": 0, "vieneu_to_f5": 0, "vietvoice_to_edge": 0, "vieneu_to_edge": 0}
+    _last_synth_meta: dict[str, Any] = {}
+    _voice_line_records: list[dict[str, Any]] = []
     _VIENEU_EMOTION_PARAMS: dict[str, tuple[float, float]] = (
         {
             "chill": (0.62, -0.6),
@@ -7927,11 +7929,15 @@ def build_longform_voice_and_srt(
             if _is_serious_voice_ctx:
                 vn_txt = re.sub(r"\[(?:cười|cuoi|chuckle)\]", "", vn_txt, flags=re.IGNORECASE).strip()
             if _run_vieneu_infer(vn_txt or sent_txt, out_w, None, emotion=norm_emo, delivery=delivery, voice_name=vn_voice):
+                _last_synth_meta.clear()
+                _last_synth_meta.update({"requested_engine": s_engine, "actual_engine": "vieneu_preset", "actual_voice_id": f"vieneu:{vn_voice}", "rpd_exhausted": False})
                 return True
             print(f"[LongForm VieNeu Preset WARN] Không tạo được giọng ({vn_voice}) -> fallback sang Edge-TTS cùng giới ({s_preset.get('edge_voice')}).", flush=True)
         if s_engine == "vietvoice_tts":
             s_vv_speed = round(max(0.84, min(1.28, 1.0 + speed_delta)), 3)
             if _run_vietvoice_infer(sent_txt, out_w, s_preset, emotion=norm_emo, speed=s_vv_speed):
+                _last_synth_meta.clear()
+                _last_synth_meta.update({"requested_engine": s_engine, "actual_engine": "vietvoice_tts", "actual_voice_id": str(s_preset.get("vietvoice_sample_file") or s_preset.get("id") or "vietvoice"), "rpd_exhausted": False})
                 return True
             print(f"[LongForm VietVoice-TTS WARN] Không tạo được giọng ({s_preset.get('id')}) -> fallback sang Edge-TTS cùng giới ({s_preset.get('edge_voice')}).", flush=True)
         # Lock 1 engine per character: never divert Edge-TTS lines into VieNeu/F5-TTS mid-video
@@ -7950,6 +7956,8 @@ def build_longform_voice_and_srt(
             if _is_serious_voice_ctx:
                 vn_txt = re.sub(r"\[(?:cười|cuoi|chuckle)\]", "", vn_txt, flags=re.IGNORECASE).strip()
             if vn_ref is not None and _run_vieneu_infer(vn_txt, out_w, vn_ref, emotion=norm_emo, delivery=delivery):
+                _last_synth_meta.clear()
+                _last_synth_meta.update({"requested_engine": s_engine, "actual_engine": "vieneu_clone", "actual_voice_id": str(s_preset.get("id") or "f5_vieneu"), "rpd_exhausted": False})
                 return True
         if s_engine == "f5_tts":
             mood = {"chill":"warm","sigh":"warm","excited":"lively","amused":"lively",
@@ -7962,6 +7970,8 @@ def build_longform_voice_and_srt(
                 _voice_engine_counts["f5"] += 1
                 if _eff_expr_mode == "vieneu":
                     _fallback_counts["vieneu_to_f5"] += 1
+                _last_synth_meta.clear()
+                _last_synth_meta.update({"requested_engine": s_engine, "actual_engine": "f5_tts", "actual_voice_id": str(s_preset.get("id") or "f5_tts"), "rpd_exhausted": False})
                 return True
         if guests and s_engine == "f5_tts":
             return False
@@ -7979,6 +7989,8 @@ def build_longform_voice_and_srt(
                     )
                     tmp_raw.unlink(missing_ok=True)
                     if out_w.exists() and out_w.stat().st_size > 800:
+                        _last_synth_meta.clear()
+                        _last_synth_meta.update({"requested_engine": s_engine, "actual_engine": "piper_tts", "actual_voice_id": str(s_preset.get("id") or "piper"), "rpd_exhausted": False})
                         return True
                 except Exception:
                     pass
@@ -7998,6 +8010,8 @@ def build_longform_voice_and_srt(
                 gender=str(s_preset.get("gender") or ""),
             ):
                 _voice_engine_counts["gemini"] = _voice_engine_counts.get("gemini", 0) + 1
+                _last_synth_meta.clear()
+                _last_synth_meta.update({"requested_engine": s_engine, "actual_engine": "gemini_tts", "actual_voice_id": f"gemini:{g_voice}", "rpd_exhausted": False})
                 return True
             print(f"[LongForm Gemini TTS WARN] Không tạo được giọng ({g_voice}) -> fallback sang Edge-TTS cùng giới ({s_preset.get('edge_voice')}).", flush=True)
         edge_voice_name = str(s_preset.get("edge_voice") or "vi-VN-HoaiMyNeural")
@@ -8011,6 +8025,7 @@ def build_longform_voice_and_srt(
         ):
             edge_consecutive_fails = 0
             _voice_engine_counts["edge"] += 1
+            _rpd_now = bool(s_engine == "gemini_tts" and _ve.is_gemini_tts_all_rpd_exhausted())
             if s_engine == "gemini_tts":
                 _fallback_counts["gemini_to_edge"] += 1
                 if callable(progress_cb) and (_fallback_counts["gemini_to_edge"] == 1 or _fallback_counts["gemini_to_edge"] % 5 == 0):
@@ -8023,12 +8038,17 @@ def build_longform_voice_and_srt(
                         pass
             elif s_engine == "vietvoice_tts":
                 _fallback_counts["vietvoice_to_edge"] += 1
+            elif s_engine == "vieneu_preset":
+                _fallback_counts["vieneu_to_edge"] += 1
+            _last_synth_meta.clear()
+            _last_synth_meta.update({"requested_engine": s_engine, "actual_engine": "edge_tts", "actual_voice_id": f"edge:{edge_voice_name}", "rpd_exhausted": _rpd_now})
             return True
         # Never silently fall back to noisy local F5-TTS / Piper when Edge-TTS hiccups — retry clean neutral once
         time.sleep(3.0)
         if _synth_edge_tts_wav(sent_txt, out_w, edge_voice_name, "+0%", "+0Hz", retries=2):
             edge_consecutive_fails = 0
             _voice_engine_counts["edge"] += 1
+            _rpd_now = bool(s_engine == "gemini_tts" and _ve.is_gemini_tts_all_rpd_exhausted())
             if s_engine == "gemini_tts":
                 _fallback_counts["gemini_to_edge"] += 1
                 if callable(progress_cb) and (_fallback_counts["gemini_to_edge"] == 1 or _fallback_counts["gemini_to_edge"] % 5 == 0):
@@ -8041,6 +8061,10 @@ def build_longform_voice_and_srt(
                         pass
             elif s_engine == "vietvoice_tts":
                 _fallback_counts["vietvoice_to_edge"] += 1
+            elif s_engine == "vieneu_preset":
+                _fallback_counts["vieneu_to_edge"] += 1
+            _last_synth_meta.clear()
+            _last_synth_meta.update({"requested_engine": s_engine, "actual_engine": "edge_tts", "actual_voice_id": f"edge:{edge_voice_name}", "rpd_exhausted": _rpd_now})
             return True
         if s_engine in ("edge_tts", "gemini_tts", "vietvoice_tts", "vieneu_preset"):
             print(f"[LongForm {s_engine}] Câu thoại tạm lỗi sau retry ({edge_voice_name}) -> KHÔNG tự chuyển sang F5-TTS/Piper.")
@@ -8525,6 +8549,12 @@ def build_longform_voice_and_srt(
                                     "duration": blk_dur,
                                     "sent_offsets": g_sent_offsets,
                                     "sent_sfx": g_sent_sfx,
+                                    "synth_meta": {
+                                        "requested_engine": "gemini_tts",
+                                        "actual_engine": "gemini_tts",
+                                        "actual_voice_id": f"gemini:{slot_cfgs[use_slot]['preset'].get('gemini_voice') or 'Kore'}",
+                                        "rpd_exhausted": False,
+                                    },
                                 }
                             )
                             continue
@@ -8682,6 +8712,13 @@ def build_longform_voice_and_srt(
                     cur_offset += sdur
 
                 blk_pcm = np.concatenate(joined_parts)
+                _blk_s_cfg = slot_cfgs[use_slot if 0 <= use_slot < len(slot_cfgs) else 0]
+                _blk_s_meta = dict(_last_synth_meta) if _last_synth_meta else {
+                    "requested_engine": str(_blk_s_cfg.get("engine") or ""),
+                    "actual_engine": str(_blk_s_cfg.get("engine") or ""),
+                    "actual_voice_id": str((_blk_s_cfg.get("preset") or {}).get("id") or ""),
+                    "rpd_exhausted": False,
+                }
                 synthesized_blocks.append(
                     {
                         "chapter_index": ch_idx,
@@ -8706,6 +8743,7 @@ def build_longform_voice_and_srt(
                         "duration": len(blk_pcm) / float(sr),
                         "sent_offsets": sent_offsets,
                         "sent_sfx": sent_sfx,
+                        "synth_meta": _blk_s_meta,
                     }
                 )
 
@@ -9082,6 +9120,30 @@ def build_longform_voice_and_srt(
             en_idx = st_idx + copy_len
             master_samples[st_idx:en_idx] += b_pcm[:copy_len]
             placed_blocks += 1
+            try:
+                from video_qa import estimate_pcm_f0_hz as _qa_est_f0
+            except ImportError:
+                try:
+                    from scripts.video_qa import estimate_pcm_f0_hz as _qa_est_f0
+                except Exception:
+                    _qa_est_f0 = None
+            _sm_rec = b_info.get("synth_meta") if isinstance(b_info.get("synth_meta"), dict) else {}
+            _spk_char = "ABCD"[cur_slot_c] if 0 <= cur_slot_c < 4 else "A"
+            _voice_line_records.append(
+                {
+                    "chapter": int(ch_idx),
+                    "line": int(line),
+                    "speaker": _spk_char,
+                    "emotion": str(b_info.get("emotion") or "neutral"),
+                    "start_sec": round(float(cursor_t), 2),
+                    "duration_sec": round(float(copy_len / float(sr)), 2),
+                    "requested_engine": str(_sm_rec.get("requested_engine") or ""),
+                    "actual_engine": str(_sm_rec.get("actual_engine") or ""),
+                    "actual_voice_id": str(_sm_rec.get("actual_voice_id") or ""),
+                    "rpd_exhausted": bool(_sm_rec.get("rpd_exhausted")),
+                    "f0_hz": _qa_est_f0(b_pcm[:copy_len], int(sr)) if _qa_est_f0 is not None else None,
+                }
+            )
             _prev_slot_placed = cur_slot_c
             _prev_end_placed = cursor_t + (copy_len / float(sr))
 
@@ -9514,6 +9576,11 @@ def build_longform_voice_and_srt(
 
     _rg_release_vram()
 
+    _any_rpd_exhausted = bool(
+        any(bool(r.get("rpd_exhausted")) for r in _voice_line_records)
+        or (int(_fallback_counts.get("gemini_to_edge") or 0) > 0 and _ve.is_gemini_tts_all_rpd_exhausted())
+    )
+
     return {
         "ok": True,
         "placed_blocks": placed_blocks,
@@ -9528,6 +9595,8 @@ def build_longform_voice_and_srt(
             "voice_rates": voice_rates(synthesized_blocks),
             "voice_engine_counts": dict(_voice_engine_counts),
             "fallback_counts": dict(_fallback_counts),
+            "line_records": _voice_line_records,
+            "rpd_exhausted": _any_rpd_exhausted,
             "missing_turns": missing_turns, "missing_turn_reasons": missing_turn_reasons,
             "speakers": speaker_stats,
             "sfx_events_mixed": sfx_mixed,
@@ -9543,6 +9612,8 @@ def build_longform_voice_and_srt(
         "srt_lines": len(srt_entries),
         "voice_engine_counts": dict(_voice_engine_counts),
         "fallback_counts": dict(_fallback_counts),
+        "line_records": _voice_line_records,
+        "rpd_exhausted": _any_rpd_exhausted,
         "preset_id": preset.get("id"),
         "preset_label": preset.get("label"),
         "secondary_preset_label": str(preset_2.get("label") or "") if preset_2 else "",
@@ -15550,6 +15621,7 @@ def render_longform_ffmpeg_vlog(
         seg_results: dict[int, Path] = {}
         done_count = 0
         cached_segments = 0
+        privacy_segments_telemetry: list[dict[str, Any]] = []
         prog_lock = _th.Lock()
 
         def _cut_one_seg(idx: int, seg: dict[str, Any]) -> tuple[int, Path]:
@@ -15824,12 +15896,19 @@ def render_longform_ffmpeg_vlog(
                     )
                     if seg_active_roi is not None:
                         seg_fp_cfg["active_roi_norm"] = seg_active_roi
+                    seg_priv_stats: dict[str, Any] = {}
                     _fp.apply_face_privacy_to_clip(
                         seg_out,
                         privacy_root or PROJECT_ROOT,
                         override_cfg=seg_fp_cfg,
                         ffmpeg_bin=ffmpeg_bin,
+                        stats_out=seg_priv_stats,
                     )
+                    if seg_priv_stats:
+                        seg_priv_stats["clip_id"] = f"seg_{idx:04d}:{src_p.name}"
+                        seg_priv_stats["timeline_start"] = round(float(seg_tl_st), 2)
+                        with prog_lock:
+                            privacy_segments_telemetry.append(seg_priv_stats)
                     if idx % 10 == 0:
                         import gc as _gc
                         _gc.collect()
@@ -16723,4 +16802,8 @@ def render_longform_ffmpeg_vlog(
         "overlays_count": len(ov_inputs),
         "av_audit": final_audit,
         "audio_mix": audio_mix,
+        "privacy_telemetry": sorted(
+            privacy_segments_telemetry,
+            key=lambda x: float(x.get("timeline_start") or 0.0),
+        ),
     }

@@ -1,5 +1,27 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
+## Automated 5-Gate AI Video QA, Stop-on-Blocker Queue Isolation & AI Review Modal (`v119.0` · 02/01/2027)
+
+- **`v119.0` (Phương án 1 · GĐ 1 + GĐ 2 — Hệ thống AI QA 5 Tầng, Chốt chặn `Stop-on-Blocker` cô lập theo job & nút `🤖 AI Review Video`):**
+  - `scripts/video_qa.py`:
+    - Xây dựng lõi kiểm định 5 tầng (`evaluate_gate1_script`, `evaluate_gate2_voice`, `evaluate_gate3_privacy`, `evaluate_gate4_media`, `evaluate_gate5_critic`) + `run_full_video_qa()` + CLI.
+    - **Gate 2 (Giọng & Fallback):** Bắt lỗi fallback sang Edge/đổi engine bằng metadata/log thật của TTS (`fallback_counts`, `line_records`, `rpd_exhausted`, Voice Identity Lock); F0 (Hz) (`estimate_pcm_f0_hz`) chỉ dùng làm cảnh báo phụ (`WARN`, không bao giờ `BLOCK`) so sánh theo median riêng từng speaker (ưu tiên câu cảm xúc thường làm baseline) và nới dung sai lên ±45% cho câu cảm xúc mạnh (`excited`, `surprised`, `dramatic`, `amused`).
+    - **Gate 3 (Che mặt 3D & Contact Sheet):** Tính tỷ lệ `gaussian` fallback trên **tổng số frame có phát hiện khuôn mặt** (`face_detected_frames`, không chia cho `total_frames`); phát hiện nhấp nháy `ai_face_3d` ↔ `blur` (`flicker_transitions`) và chuỗi blur kéo dài (`max_blur_streak_sec`). `build_contact_sheet()` cắt lưới `3x3`/`4x3` từ **video đã che mặt** và in rõ nhãn timestamp (`#NN MM:SS.s`) ở góc trên trái từng ô.
+    - **Gate 5 (AI Critic & `local_only`):** Khi `local_only=True`, tuyệt đối chỉ gửi text/JSON (`images=()`, không gửi ảnh contact sheet).
+    - **Schema `qa_report.json`:** Có đủ `input_hash`, `rubric_version` (`qa_rubric_v1`) để cache QA; mọi lỗi đều gắn `target_ref` (`chapter`/`line`/`clip_id`/`speaker`) và `retry_action` (`resynth_line` | `rerender_segment` | `rewrite_script` | `manual_review`).
+  - `scripts/face_privacy.py` & `scripts/longform_vlog.py`:
+    - Thêm `stats_out` vào `apply_face_privacy_to_clip()` / `_apply_roi_mask()` và tổng hợp `privacy_telemetry` theo từng segment trong `build_longform_vlog()`.
+    - Ghi `line_records` (engine yêu cầu vs thực tế, `actual_voice_id`, `rpd_exhausted`, `f0_hz`, `start_sec`) và `vieneu_to_edge` trong `synthesize_longform_narration()`.
+  - `scripts/webapp/app.py`:
+    - Thêm `PipelineGateBlockedError`, `qa_gate_mode` (`stop_on_blocker` mặc định | `warn_only` | `off`), `qa_override_gates`, `qa_local_only` xuyên suốt `OneClickPipelineReq` → `_req_for_project()` → Queue → `lf_meta` → `load-config`.
+    - Cô lập batch queue: khi job bị chặn QA, chỉ gắn trạng thái `BLOCKED_AT_GATE_X` cho riêng job đó, worker tự chạy tiếp các project còn lại trong lô (không dùng `paused` chung), giữ cứng cấm auto-retry khi `429 RPD exhausted`, hỗ trợ `override_qa_gate` trong `/api/pipeline/history/{log_id}/requeue`.
+    - Thêm 3 endpoint: `GET /api/outputs/ai-review`, `POST /api/outputs/ai-review`, `GET /api/outputs/qa-contact-sheet` và trả `qa_summary` trong `/api/projects/outputs`.
+  - `scripts/webapp/static/index.html`:
+    - Thêm bộ chọn `#auto-qa-gate-mode` & `#chk-qa-local-only` trong `#auto-pipeline-modal`.
+    - Hiển thị badge `🛑 BLOCKED_AT_GATE_X`, cảnh báo `⛔ 429 RPD · Không auto-retry` và nút **`⏭️ Bỏ qua cảnh báo & Chạy tiếp (Override)`** trong mục Cần xử lý & Tab Nhật ký.
+    - Thêm badge QA + nút **`🤖 AI Review Video`** trên thẻ Kho Video và modal `#ai-review-modal` (lưới 5 tầng, ảnh Contact Sheet đã che mặt có timestamp, `local_only`, danh sách lỗi có `target_ref` & `retry_action`).
+  - `scripts/test_video_qa.py` & `scripts/test_pipeline_smoke.py`: thêm 8 test chuyên sâu cô lập 100% + `test_v1190_automated_5gate_video_qa_and_batch_blocker_isolation`, kiểm chứng `node --check` + Playwright `1280×800`, `390×844`, `320×568` (`0` lỗi, `0px` overflow).
+
 ## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.8` · 02/01/2027)
 
 - **`v118.8` (Mở khóa sáng tạo AI Đạo diễn & "hồn" cho mọi vibe + Khắc phục lỗi lớp mờ khi che mặt bằng Model `ai_face_3d`):**

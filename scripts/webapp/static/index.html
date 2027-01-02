@@ -1483,6 +1483,18 @@
                 </label>
                 <p id="longform-coverage-hint" class="text-xs text-zinc-300">Mặc định app tự xuất và ghi độ phủ thực tế.</p>
               </div>
+              <div class="mt-2 pt-2 border-t border-zinc-800/80 space-y-1.5">
+                <label for="auto-qa-gate-mode" class="block text-[11px] text-emerald-300 font-medium">🛡️ Chốt Chặn QA Tự Động (5-Gate)</label>
+                <select id="auto-qa-gate-mode" class="min-h-11 md:min-h-0 w-full rounded-lg bg-zinc-950 border border-zinc-700 px-2.5 py-2 text-xs text-zinc-100">
+                  <option value="stop_on_blocker">🛑 Stop-on-Blocker (Mặc định · Chặn riêng job lỗi, lô chạy tiếp)</option>
+                  <option value="warn_only">⚠️ Chỉ cảnh báo &amp; Ghi báo cáo QA (không chặn)</option>
+                  <option value="off">⏭️ Tắt chốt chặn QA Gate</option>
+                </select>
+                <label class="flex min-h-11 md:min-h-0 items-center gap-2 text-[11px] text-zinc-300 pt-0.5">
+                  <input id="chk-qa-local-only" type="checkbox" class="h-4 w-4 shrink-0 accent-emerald-500">
+                  🔒 Chỉ gửi text/JSON cho AI Critic (không gửi ảnh contact sheet)
+                </label>
+              </div>
             </div>
           </div>
 
@@ -2676,6 +2688,77 @@
         </div>
         <div class="pt-1 flex justify-end">
           <button type="button" onclick="editAndRerenderActiveMeta()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-600 to-orange-500 hover:from-amber-500 hover:to-orange-400 text-xs font-semibold text-white shadow">✏️ Sửa cấu hình (Mặt, Biển số, Nhạc, Giọng...) &amp; Render lại</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Review Video (5-Gate QA) Modal -->
+  <div id="ai-review-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-2 sm:p-4" onclick="closeAiReviewModal()">
+    <div class="w-full max-w-3xl rounded-2xl border border-emerald-500/35 bg-studio-card shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1rem)]" onclick="event.stopPropagation()">
+      <div class="px-4 sm:px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-2 bg-studio-panel shrink-0">
+        <div class="min-w-0">
+          <h3 class="text-base font-semibold text-white truncate">🤖 AI Review Video (5-Gate QA)</h3>
+          <p id="air-filename" class="text-[11px] text-zinc-400 truncate mono"></p>
+        </div>
+        <button type="button" onclick="closeAiReviewModal()" class="min-h-11 sm:min-h-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 shrink-0">Đóng</button>
+      </div>
+      <div class="p-3.5 sm:p-5 space-y-3.5 overflow-y-auto text-xs flex-1">
+        <!-- Options & Trigger Bar -->
+        <div class="rounded-xl bg-zinc-950/80 border border-zinc-800 p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+            <label class="inline-flex min-h-11 sm:min-h-0 items-center gap-2 text-xs text-zinc-200 cursor-pointer">
+              <input id="air-local-only" type="checkbox" class="h-4 w-4 shrink-0 accent-emerald-500" />
+              <span>🔒 Chỉ gửi text/JSON (<span class="mono">local_only</span>)</span>
+            </label>
+            <label class="inline-flex min-h-11 sm:min-h-0 items-center gap-2 text-xs text-zinc-300">
+              <span>Lưới ảnh:</span>
+              <select id="air-grid" class="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-xs text-zinc-100">
+                <option value="4x3">4×3 (12 mốc)</option>
+                <option value="3x3">3×3 (9 mốc)</option>
+              </select>
+            </label>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-air-run" type="button" onclick="runOutputAiReview(false)" class="min-h-11 sm:min-h-0 flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-semibold text-white">🤖 Chạy AI Review</button>
+            <button id="btn-air-force" type="button" onclick="runOutputAiReview(true)" class="min-h-11 sm:min-h-0 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-semibold text-zinc-200">🔄 Chạy lại (bỏ cache)</button>
+          </div>
+        </div>
+
+        <div id="air-status-banner" class="hidden rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 text-zinc-300"></div>
+
+        <!-- Report Body -->
+        <div id="air-report-body" class="space-y-3.5 hidden">
+          <div id="air-summary-card" class="rounded-xl border border-zinc-800 bg-zinc-950/80 p-3.5 space-y-2"></div>
+
+          <!-- 5-Gate Status Grid -->
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-semibold text-zinc-300">📊 Trạng thái 5 Tầng Kiểm Định (Stage-Gates)</div>
+            <div id="air-gates-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2"></div>
+          </div>
+
+          <!-- Masked Contact Sheet with Timestamps -->
+          <div id="air-cs-section" class="hidden rounded-xl bg-zinc-950/80 border border-zinc-800 p-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-semibold text-cyan-300">🎞️ Contact Sheet (Cắt từ video ĐÃ che mặt · Có in timestamp)</span>
+              <a id="air-cs-download" href="#" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-semibold text-zinc-200">🔍 Mở ảnh gốc</a>
+            </div>
+            <div class="bg-black/70 rounded-lg overflow-hidden border border-zinc-800 flex justify-center">
+              <img id="air-cs-img" src="" alt="Contact Sheet đã che mặt" class="w-full h-auto max-h-96 object-contain" />
+            </div>
+          </div>
+
+          <!-- AI Critic Notes -->
+          <div id="air-critic-section" class="hidden rounded-xl bg-zinc-950/80 border border-zinc-800 p-3 space-y-1.5"></div>
+
+          <!-- Structured Issues List -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-zinc-300">🚩 Chi tiết lỗi &amp; Hành động sửa cục bộ (<span class="mono">target_ref</span> · <span class="mono">retry_action</span>)</span>
+              <span id="air-meta-hash" class="text-[10px] text-zinc-500 mono"></span>
+            </div>
+            <div id="air-issues-list" class="space-y-2"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -10090,6 +10173,11 @@
           ${!items.length && !showHidden ? '<p class="text-xs text-zinc-300">Không có lỗi đang hiện.</p>' : ''}
           ${(showHidden ? hidden : items).map(item => {
             const id = escapeHtml(item.log_id);
+            const _st = String(item.status || 'error');
+            const _isBlocked = _st.toUpperCase().startsWith('BLOCKED_AT_GATE_');
+            const _blockedGate = String(item.blocked_gate || '').trim();
+            const _rpdHit = Boolean(item.rpd_exhausted);
+            const _qaIssues = Array.isArray(item.qa_issues) ? item.qa_issues : [];
             const _rawTs = item.updated_at || item.finished_at || item.created_at || '';
             let _tsLabel = '';
             if (_rawTs) {
@@ -10099,15 +10187,34 @@
                 _tsLabel = `${_p(_d.getHours())}:${_p(_d.getMinutes())} · ${_p(_d.getDate())}/${_p(_d.getMonth() + 1)}`;
               }
             }
-            return `<div class="rounded-lg border border-zinc-700 bg-zinc-950/65 p-2.5 space-y-1.5">
+            const _issuesHtml = _isBlocked && _qaIssues.length
+              ? `<div class="space-y-1 pt-1">${_qaIssues.slice(0, 4).map(iss => {
+                  const ref = iss.target_ref || {};
+                  const refParts = [];
+                  if (ref.chapter != null) refParts.push(`Ch${ref.chapter}`);
+                  if (ref.line != null) refParts.push(`Câu ${ref.line}`);
+                  if (ref.clip_id) refParts.push(String(ref.clip_id));
+                  if (ref.speaker) refParts.push(`NV ${ref.speaker}`);
+                  const refTxt = refParts.length ? ` · ${escapeHtml(refParts.join(' / '))}` : '';
+                  const actTxt = iss.retry_action ? ` · <span class="mono text-cyan-300">${escapeHtml(iss.retry_action)}</span>` : '';
+                  return `<div class="text-[11px] rounded bg-zinc-900/90 border border-zinc-800 px-2 py-1 text-zinc-200 break-words"><span class="font-semibold ${iss.severity === 'BLOCK' ? 'text-rose-300' : 'text-amber-300'}">[${escapeHtml(iss.severity || 'WARN')}]</span> ${escapeHtml(iss.message || '')}<span class="text-zinc-400">${refTxt}</span>${actTxt}</div>`;
+                }).join('')}</div>`
+              : '';
+            return `<div class="rounded-lg border ${_isBlocked ? 'border-rose-500/45 bg-rose-950/20' : 'border-zinc-700 bg-zinc-950/65'} p-2.5 space-y-1.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="break-words text-xs font-semibold text-zinc-100">${escapeHtml(item.project_name || '')}</div>
+                <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                  ${_isBlocked ? `<span class="shrink-0 rounded-md border border-rose-500/50 bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold text-rose-200 mono">🛑 ${escapeHtml(_st)}</span>` : ''}
+                  ${_rpdHit ? '<span class="shrink-0 rounded-md border border-amber-500/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200">⛔ 429 RPD · Không auto-retry</span>' : ''}
+                  <div class="break-words text-xs font-semibold text-zinc-100">${escapeHtml(item.project_name || '')}</div>
+                </div>
                 ${_tsLabel ? `<span class="shrink-0 rounded-full border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-300 mono">🕒 ${escapeHtml(_tsLabel)}</span>` : ''}
               </div>
               <div class="break-words text-[11px] text-zinc-300">${escapeHtml(formatJobAi(item))}</div>
               <div class="break-words text-[11px] text-amber-100">${escapeHtml(item.quota ? 'Một CLI đã hết hạn mức. Xem nhật ký để biết lần gọi bị lỗi.' : (item.detail || 'Tác vụ gặp lỗi khi chạy.'))}</div>
+              ${_issuesHtml}
               ${item.narration_review && !showHidden ? narrationReviewControls(item.log_id, item.narration_review) : ''}
               <div class="flex flex-wrap gap-2">
+                ${_isBlocked && !showHidden ? `<button type="button" onclick="overrideBlockedAttention('${id}', '${escapeHtml(_blockedGate || 'ALL')}', this)" class="min-h-11 rounded-lg border border-amber-500/50 bg-amber-500/20 hover:bg-amber-500/30 px-3 text-xs font-semibold text-amber-100">⏭️ Bỏ qua cảnh báo &amp; Chạy tiếp (Override)</button>` : ''}
                 ${showHidden || item.narration_review ? '' : `<button type="button" onclick="retryPipelineAttention('${id}', this, true)" class="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100">Thử lại bằng AI đang lưu</button>
                 <button type="button" onclick="retryPipelineAttention('${id}', this)" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">Thử lại cấu hình cũ</button>
                 <button type="button" onclick="openQueueJobEditModal('history', '${id}', true)" class="min-h-11 rounded-lg border border-zinc-700 bg-zinc-800 px-3 text-xs font-semibold text-zinc-200">Đổi nhà cung cấp AI</button>`}
@@ -10170,6 +10277,29 @@
         toast(err.message, 'error');
       } finally {
         controls.forEach(control => control.disabled = false);
+      }
+    }
+
+    async function overrideBlockedAttention(logId, gateId, button) {
+      if (button) button.disabled = true;
+      try {
+        const res = await api(`/api/pipeline/history/${encodeURIComponent(logId)}/requeue`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recover_error: true,
+            resume_checkpoint: true,
+            override_qa_gate: gateId || 'ALL',
+            start_now: true,
+          }),
+        });
+        if (res.pipeline) renderPipelineState(res.pipeline);
+        if (!document.getElementById('tab10')?.classList.contains('hidden')) void loadPipelineHistoryTab();
+        toast(`Đã bỏ qua chốt chặn ${gateId || 'QA'} và đưa tác vụ chạy tiếp!`, 'success');
+      } catch (err) {
+        toast(err.message || 'Không thể bỏ qua cảnh báo.', 'error');
+      } finally {
+        if (button) button.disabled = false;
       }
     }
 
@@ -13521,6 +13651,8 @@
         pacing_preset: document.getElementById('auto-pacing-preset')?.value || 'auto',
         listen_before_render: isLong && document.getElementById('chk-listen-before-render').checked,
         pause_for_narration_review: isLong && !!document.getElementById('chk-pause-narration-review')?.checked,
+        qa_gate_mode: document.getElementById('auto-qa-gate-mode')?.value || 'stop_on_blocker',
+        qa_local_only: !!document.getElementById('chk-qa-local-only')?.checked,
         voice_preset: document.getElementById('auto-tts-engine')?.value || 'f5_clone_default',
         secondary_voice_preset: document.getElementById('auto-secondary-voice')?.value || '',
         secondary_voice_accent: document.getElementById('auto-secondary-voice-accent')?.value || '',
@@ -13698,6 +13830,8 @@
       setVal('auto-pacing-preset', cfg.pacing_preset || 'auto');
       setChk('chk-listen-before-render', cfg.listen_before_render === true);
       setChk('chk-pause-narration-review', cfg.pause_for_narration_review === true);
+      setVal('auto-qa-gate-mode', cfg.qa_gate_mode || 'stop_on_blocker');
+      setChk('chk-qa-local-only', cfg.qa_local_only === true);
       syncNarrationReviewOption();
       const ttsSel = document.getElementById('auto-tts-engine');
       if (ttsSel) {
@@ -15260,6 +15394,7 @@
           ['show_mihu_brand', 'chk-show-mihu-brand'],
           ['listen_before_render', 'chk-listen-before-render'],
           ['pause_for_narration_review', 'chk-pause-narration-review'],
+          ['qa_local_only', 'chk-qa-local-only'],
           ['preserve_clips', 'chk-preserve-clips'],
           ['regenerate_script', 'chk-pipeline-regen'],
           ['disable_flash_shake', 'chk-disable-flash-shake'],
@@ -15278,6 +15413,10 @@
         if (cfg.visual_theme) {
           const el = document.getElementById('auto-badge-theme');
           if (el) el.value = String(cfg.visual_theme);
+        }
+        if (cfg.qa_gate_mode) {
+          const el = document.getElementById('auto-qa-gate-mode');
+          if (el) el.value = String(cfg.qa_gate_mode);
         }
         if (typeof updateDraftSkipPrivacyUi === 'function') updateDraftSkipPrivacyUi();
         if (typeof syncNarrationReviewOption === 'function') syncNarrationReviewOption();
@@ -15734,6 +15873,8 @@
         cut_pace: document.getElementById('auto-cut-pace').value || 'linked',
         listen_before_render: listenBeforeRender,
         pause_for_narration_review: pauseForNarrationReview,
+        qa_gate_mode: document.getElementById('auto-qa-gate-mode')?.value || 'stop_on_blocker',
+        qa_local_only: !!document.getElementById('chk-qa-local-only')?.checked,
         short_content_mode: shortContentMode,
         pipeline_category: state.pipelineCategory || 'short_tiktok',
         ordered_clips,
@@ -20528,6 +20669,244 @@
       }
     }
 
+    let _activeAiReviewCtx = null;
+
+    function closeAiReviewModal() {
+      const modal = document.getElementById('ai-review-modal');
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+    }
+
+    function _formatQaTargetRef(ref) {
+      if (!ref || typeof ref !== 'object') return '';
+      const parts = [];
+      if (ref.chapter != null) parts.push(`Ch${ref.chapter}`);
+      if (ref.line != null) parts.push(`Câu ${ref.line}`);
+      if (ref.clip_id) parts.push(String(ref.clip_id));
+      if (ref.speaker) parts.push(`NV ${ref.speaker}`);
+      return parts.join(' · ');
+    }
+
+    function _formatQaTimestamp(sec) {
+      if (sec == null || isNaN(Number(sec))) return '';
+      const s = Math.max(0, Number(sec));
+      const m = Math.floor(s / 60);
+      const r = (s - m * 60).toFixed(1).padStart(4, '0');
+      return `${String(m).padStart(2, '0')}:${r}`;
+    }
+
+    function renderAiReviewReport(report, contactSheetUrl) {
+      const body = document.getElementById('air-report-body');
+      const statusBanner = document.getElementById('air-status-banner');
+      if (!body || !report) return;
+      body.classList.remove('hidden');
+      if (statusBanner) statusBanner.classList.add('hidden');
+
+      const st = String(report.overall_status || 'PASS').toUpperCase();
+      const score = Number(report.scores?.overall ?? 0);
+      const pillCls = st === 'BLOCK'
+        ? 'bg-rose-500/20 border-rose-500/50 text-rose-200'
+        : (st === 'WARN'
+          ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
+          : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200');
+      const pillLbl = st === 'BLOCK'
+        ? `🛑 BLOCK (${report.blocked_status || report.blocked_gate || 'QA'})`
+        : (st === 'WARN' ? '⚠️ WARN (Có cảnh báo)' : '✅ PASS (Đạt chuẩn)');
+
+      const summaryCard = document.getElementById('air-summary-card');
+      if (summaryCard) {
+        const modeTxt = report.mode === 'local_only' ? '🔒 local_only (chỉ JSON)' : '🖼️ Multimodal (Contact Sheet đã che mặt)';
+        summaryCard.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2.5 py-1 rounded-lg border text-xs font-bold ${pillCls}">${escapeHtml(pillLbl)}</span>
+              <span class="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-bold text-white mono">${score}/100</span>
+              ${report.cache_hit ? '<span class="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-semibold text-cyan-200">⚡ Cache Hit</span>' : ''}
+              ${report.rpd_exhausted ? '<span class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/45 text-[10px] font-semibold text-amber-200">⛔ 429 RPD Exhausted</span>' : ''}
+            </div>
+            <span class="text-[11px] text-zinc-400">${escapeHtml(modeTxt)}</span>
+          </div>
+          <div class="text-[11px] text-zinc-400 mono">Rubric: ${escapeHtml(report.rubric_version || '')} · Hash: ${escapeHtml(String(report.input_hash || '').slice(0, 14))} · ${escapeHtml(report.generated_at || '')}</div>
+        `;
+      }
+
+      const gateDefs = [
+        ['gate_1_script', 'G1 · Kịch bản'],
+        ['gate_2_voice', 'G2 · Giọng & Fallback'],
+        ['gate_3_privacy', 'G3 · Che mặt 3D'],
+        ['gate_4_media', 'G4 · Kỹ thuật MP4'],
+        ['gate_5_critic', 'G5 · AI Critic'],
+      ];
+      const gatesGrid = document.getElementById('air-gates-grid');
+      if (gatesGrid) {
+        const gatesObj = report.gates || {};
+        gatesGrid.innerHTML = gateDefs.map(([k, lbl]) => {
+          const g = gatesObj[k] || { status: 'SKIP', score: 100, summary: '—' };
+          const gs = String(g.status || 'SKIP').toUpperCase();
+          const gCls = gs === 'BLOCK'
+            ? 'border-rose-500/50 bg-rose-950/25 text-rose-200'
+            : (gs === 'WARN'
+              ? 'border-amber-500/45 bg-amber-950/20 text-amber-200'
+              : (gs === 'SKIP'
+                ? 'border-zinc-800 bg-zinc-950/60 text-zinc-400'
+                : 'border-emerald-500/40 bg-emerald-950/20 text-emerald-200'));
+          return `
+            <div class="rounded-xl border p-2.5 space-y-1 ${gCls}">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[11px] font-semibold truncate">${escapeHtml(lbl)}</span>
+                <span class="text-[10px] font-bold mono">${escapeHtml(gs)}</span>
+              </div>
+              <div class="text-[10px] opacity-85 line-clamp-2 break-words" title="${escapeHtml(g.summary || '')}">${escapeHtml(g.summary || '—')}</div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      const csSec = document.getElementById('air-cs-section');
+      const csImg = document.getElementById('air-cs-img');
+      const csDl = document.getElementById('air-cs-download');
+      if (csSec && csImg) {
+        if (contactSheetUrl) {
+          csImg.src = contactSheetUrl;
+          if (csDl) csDl.href = contactSheetUrl;
+          csSec.classList.remove('hidden');
+        } else {
+          csImg.removeAttribute('src');
+          csSec.classList.add('hidden');
+        }
+      }
+
+      const criticSec = document.getElementById('air-critic-section');
+      const cr = report.ai_critic || {};
+      if (criticSec) {
+        if (cr.summary) {
+          const hlHtml = Array.isArray(cr.highlights) && cr.highlights.length
+            ? `<div class="flex flex-wrap gap-1.5 pt-1">${cr.highlights.map(h => `<span class="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[10px] text-emerald-200">✨ ${escapeHtml(h)}</span>`).join('')}</div>`
+            : '';
+          criticSec.innerHTML = `
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-semibold text-emerald-300">🧠 Nhận xét AI Critic</span>
+              <span class="text-[10px] text-zinc-400 mono">${escapeHtml(cr.provider || 'local')} ${cr.model ? '· ' + escapeHtml(cr.model) : ''} · sent_images=${cr.sent_images ? 'true' : 'false'}</span>
+            </div>
+            <p class="text-xs text-zinc-200 leading-relaxed break-words">${escapeHtml(cr.summary)}</p>
+            ${hlHtml}
+          `;
+          criticSec.classList.remove('hidden');
+        } else {
+          criticSec.classList.add('hidden');
+        }
+      }
+
+      const metaHash = document.getElementById('air-meta-hash');
+      if (metaHash) {
+        metaHash.textContent = `${(report.issues || []).length} mục`;
+      }
+
+      const issuesList = document.getElementById('air-issues-list');
+      if (issuesList) {
+        const issues = Array.isArray(report.issues) ? report.issues : [];
+        if (!issues.length) {
+          issuesList.innerHTML = '<div class="rounded-xl border border-emerald-500/30 bg-emerald-950/15 p-3 text-emerald-200">✅ Không phát hiện lỗi kỹ thuật hay cảnh báo nào!</div>';
+        } else {
+          issuesList.innerHTML = issues.map(iss => {
+            const sev = String(iss.severity || 'WARN').toUpperCase();
+            const sCls = sev === 'BLOCK'
+              ? 'border-rose-500/45 bg-rose-950/20'
+              : (sev === 'WARN' ? 'border-amber-500/40 bg-amber-950/15' : 'border-zinc-800 bg-zinc-950/70');
+            const badgeCls = sev === 'BLOCK'
+              ? 'bg-rose-500/25 text-rose-200 border-rose-500/50'
+              : 'bg-amber-500/20 text-amber-200 border-amber-500/45';
+            const tsTxt = _formatQaTimestamp(iss.timestamp_sec);
+            const refTxt = _formatQaTargetRef(iss.target_ref);
+            return `
+              <div class="rounded-xl border p-2.5 space-y-1 ${sCls}">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="px-1.5 py-0.5 rounded border text-[10px] font-bold ${badgeCls}">${escapeHtml(sev)}</span>
+                    <span class="text-[10px] text-zinc-400 mono">${escapeHtml(iss.gate || '')} · ${escapeHtml(iss.code || '')}</span>
+                    ${tsTxt ? `<span class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] text-cyan-200 mono">⏱️ ${escapeHtml(tsTxt)}</span>` : ''}
+                  </div>
+                  <span class="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-semibold text-cyan-200 mono">${escapeHtml(iss.retry_action || 'manual_review')}</span>
+                </div>
+                <div class="text-xs text-zinc-100 break-words">${escapeHtml(iss.message || '')}</div>
+                ${refTxt ? `<div class="text-[10px] text-zinc-400 mono">🎯 target_ref: ${escapeHtml(refTxt)}</div>` : ''}
+              </div>
+            `;
+          }).join('');
+        }
+      }
+    }
+
+    async function openOutputAiReviewModal(pid, name) {
+      _activeAiReviewCtx = { project_id: pid, name };
+      const modal = document.getElementById('ai-review-modal');
+      const fnEl = document.getElementById('air-filename');
+      const body = document.getElementById('air-report-body');
+      const statusBanner = document.getElementById('air-status-banner');
+      if (fnEl) fnEl.textContent = `${pid} / 05_output/${name}`;
+      if (body) body.classList.add('hidden');
+      if (statusBanner) {
+        statusBanner.textContent = '⏳ Đang kiểm tra báo cáo QA đã lưu...';
+        statusBanner.classList.remove('hidden');
+      }
+      if (modal) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+      try {
+        const res = await api(`/api/outputs/ai-review?project_id=${encodeURIComponent(pid)}&name=${encodeURIComponent(name)}`);
+        if (res.exists && res.report) {
+          renderAiReviewReport(res.report, res.contact_sheet_url || '');
+        } else if (statusBanner) {
+          statusBanner.textContent = 'Chưa có báo cáo AI Review cho video này. Bấm "🤖 Chạy AI Review" để xuất Contact Sheet đã che mặt và chấm điểm 5-Gate ngay!';
+        }
+      } catch (err) {
+        if (statusBanner) statusBanner.textContent = `⚠️ ${err.message || 'Không tải được báo cáo QA.'}`;
+      }
+    }
+
+    async function runOutputAiReview(force = false) {
+      if (!_activeAiReviewCtx) return;
+      const btnRun = document.getElementById('btn-air-run');
+      const btnForce = document.getElementById('btn-air-force');
+      const statusBanner = document.getElementById('air-status-banner');
+      const localOnly = !!document.getElementById('air-local-only')?.checked;
+      const grid = document.getElementById('air-grid')?.value || '4x3';
+      if (btnRun) btnRun.disabled = true;
+      if (btnForce) btnForce.disabled = true;
+      if (statusBanner) {
+        statusBanner.textContent = localOnly
+          ? '⏳ Đang chạy 5-Gate QA (chế độ local_only · không gửi ảnh)...'
+          : '⏳ Đang trích xuất Contact Sheet đã che mặt (có timestamp) & chạy AI Review 5-Gate...';
+        statusBanner.classList.remove('hidden');
+      }
+      try {
+        const res = await api('/api/outputs/ai-review', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            project_id: _activeAiReviewCtx.project_id,
+            name: _activeAiReviewCtx.name,
+            force: !!force,
+            local_only: localOnly,
+            run_critic: true,
+            grid,
+          }),
+        });
+        renderAiReviewReport(res.report, res.contact_sheet_url || '');
+        toast(res.report?.cache_hit ? 'Đã nạp báo cáo AI Review từ cache!' : 'Hoàn tất AI Review Video 5-Gate!', 'success');
+        if (typeof loadOutputsGallery === 'function') void loadOutputsGallery(false);
+      } catch (err) {
+        if (statusBanner) statusBanner.textContent = `❌ AI Review lỗi: ${err.message}`;
+        toast(err.message || 'AI Review lỗi', 'error');
+      } finally {
+        if (btnRun) btnRun.disabled = false;
+        if (btnForce) btnForce.disabled = false;
+      }
+    }
+
     function copyOutputSocialField(which) {
       const t = document.getElementById('om-social-title')?.value || '';
       const d = document.getElementById('om-social-desc')?.value || '';
@@ -20923,6 +21302,19 @@
                               : `<span title="Video=${avAudit.video_dur}s · Audio=${avAudit.audio_dur}s · Voice=${avAudit.voice_dur}s" class="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/50 text-[10px] font-semibold text-rose-200">⚠️ Lệch A/V ${Number(avAudit.av_drift_sec || 0).toFixed(2)}s</span>`)
                           : ''
                         }
+                        ${(() => {
+                          const qa = o.qa_summary || o.render_meta?.qa_summary || null;
+                          if (!qa) return '';
+                          const qSt = String(qa.overall_status || 'PASS').toUpperCase();
+                          const qSc = Number(qa.overall_score ?? 0);
+                          const qCls = qSt === 'BLOCK'
+                            ? 'bg-rose-500/20 border-rose-500/50 text-rose-200'
+                            : (qSt === 'WARN'
+                              ? 'bg-amber-500/20 border-amber-500/45 text-amber-200'
+                              : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300');
+                          const qIcon = qSt === 'BLOCK' ? '🛑' : (qSt === 'WARN' ? '⚠️' : '🤖');
+                          return `<button type="button" onclick="openOutputAiReviewModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Bấm xem báo cáo 5-Gate QA &amp; Contact Sheet" class="px-1.5 py-0.5 rounded border text-[10px] font-semibold mono ${qCls}">${qIcon} QA ${qSc}</button>`;
+                        })()}
                         ${(o.render_meta?.ai_source === 'structured_fallback' || (Array.isArray(o.render_meta?.ai_errors) && o.render_meta.ai_errors.length > 0))
                           ? `<button type="button" onclick="openOutputMetaModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="AI gặp lỗi hoặc fallback — bấm để xem chi tiết" class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/45 text-[10px] font-semibold text-amber-200">⚠️ ${o.render_meta?.ai_source === 'structured_fallback' ? 'Fallback' : 'AI Cảnh báo'}</button>`
                           : ''
@@ -21009,6 +21401,10 @@
                         <button type="button" onclick="openSwapInsertClipsModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Chỉ đổi nhanh Clip Opening / Chuyển cảnh / Ending (giữ nguyên thân video)" class="py-1 px-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/45 text-cyan-200 font-semibold truncate">🎞️ Đổi Clip Chèn</button>
                       </div>
                       <div class="space-y-1.5">
+                        ${!isCorruptOut
+                          ? `<button type="button" onclick="openOutputAiReviewModal('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Chạy AI Review 5-Gate QA &amp; xem Contact Sheet đã che mặt (có timestamp)" class="w-full py-1.5 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/45 text-[11px] font-semibold text-emerald-200 truncate">🤖 AI Review Video</button>`
+                          : ''
+                        }
                         <button type="button" onclick="quickBlurCurrentSegment('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}', 'gallery-vid-${safeDomId}', this)" title="Dừng video tại đoạn cần che mặt rồi bấm — tự động che toàn bộ mặt trong khoảng [t-2s, t+2s] mà không cần render lại cả video" class="w-full py-1.5 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/45 text-[11px] font-semibold text-rose-200 truncate">😷 Che mặt đoạn đang xem (±2s)</button>
                         <button type="button" onclick="editAndRerenderOutput('${escapeHtml(o.project_id)}', '${escapeHtml(o.name)}')" title="Nạp lại toàn bộ cấu hình của video này (gồm Note AI sửa lời, chèn Opening/Transition từng chặng/Ending, Mặt/Biển số, Nhạc, Giọng) và đưa vào Hàng đợi" class="w-full py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/45 text-[11px] font-semibold text-amber-200 truncate">✏️ Sửa toàn bộ &amp; Hậu kỳ</button>
                       </div>
@@ -21651,8 +22047,12 @@
       }
 
       listEl.innerHTML = filtered.map((item) => {
-        const st = String(item.status || '').toLowerCase();
-        const badge = statusMeta[st] || { lbl: st || 'log', cls: 'bg-zinc-800 border-zinc-700 text-zinc-300' };
+        const stRaw = String(item.status || '');
+        const st = stRaw.toLowerCase();
+        const isBlockedGate = stRaw.toUpperCase().startsWith('BLOCKED_AT_GATE_');
+        const badge = isBlockedGate
+          ? { lbl: `🛑 ${stRaw.toUpperCase()}`, cls: 'bg-rose-500/25 border-rose-500/55 text-rose-200 mono' }
+          : (statusMeta[st] || { lbl: st || 'log', cls: 'bg-zinc-800 border-zinc-700 text-zinc-300' });
         const sm = item.summary || {};
         const isLong = sm.pipeline_category === 'long_vlog';
         const durTxt = isLong
@@ -21679,10 +22079,11 @@
         const coverageHtml = (coverageLabels.length > 1
           ? measuredOutputs.map(output => `${output.filename} · ${narrationCoverageLabel(output)}`)
           : coverageLabels).map(label => `<div class="break-words text-[11px] text-zinc-300">${escapeHtml(label)}</div>`).join('');
-        const canResume = (st === 'stopped' || st === 'interrupted' || st === 'error');
+        const canResume = (st === 'stopped' || st === 'interrupted' || st === 'error' || isBlockedGate);
         const resumeBtn = canResume && !item.narration_review
-          ? `<button type="button" onclick="requeueHistoryJob('${escapeHtml(item.log_id)}', true, true)" title="Tiếp tục từ checkpoint với cấu hình đã chốt" class="px-2.5 py-1 rounded-lg bg-amber-600/35 hover:bg-amber-500/50 border border-amber-400/60 text-[11px] font-semibold text-amber-100">▶️ Tiếp tục cấu hình cũ</button>
-            ${st === 'error' ? `<button type="button" onclick="retryPipelineAttention('${escapeHtml(item.log_id)}', this, true)" class="min-h-11 px-2.5 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/45 text-[11px] font-semibold text-emerald-200">Thử lại bằng AI đang lưu</button>` : ''}`
+          ? `${isBlockedGate ? `<button type="button" onclick="overrideBlockedAttention('${escapeHtml(item.log_id)}', '${escapeHtml(item.blocked_gate || 'ALL')}', this)" title="Bỏ qua chốt chặn QA và xuất tiếp" class="px-2.5 py-1 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/60 text-[11px] font-semibold text-amber-100">⏭️ Bỏ qua QA &amp; Chạy tiếp</button>` : ''}
+            <button type="button" onclick="requeueHistoryJob('${escapeHtml(item.log_id)}', true, true)" title="Tiếp tục từ checkpoint với cấu hình đã chốt" class="px-2.5 py-1 rounded-lg bg-amber-600/35 hover:bg-amber-500/50 border border-amber-400/60 text-[11px] font-semibold text-amber-100">▶️ Tiếp tục cấu hình cũ</button>
+            ${(st === 'error' || isBlockedGate) ? `<button type="button" onclick="retryPipelineAttention('${escapeHtml(item.log_id)}', this, true)" class="min-h-11 px-2.5 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/45 text-[11px] font-semibold text-emerald-200">Thử lại bằng AI đang lưu</button>` : ''}`
           : '';
         return `
           <div class="p-3 rounded-xl bg-zinc-950/85 border border-zinc-800 hover:border-zinc-700 space-y-1.5 text-xs">

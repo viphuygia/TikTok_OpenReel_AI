@@ -1569,6 +1569,9 @@ class OneClickPipelineReq(BaseModel):
     queue_jobs: list[dict[str, Any]] = Field(default_factory=list)
     fast_tweak_payload: dict[str, Any] | None = None
     resume_from_checkpoint: bool = False
+    qa_gate_mode: Literal["stop_on_blocker", "warn_only", "off"] = "stop_on_blocker"
+    qa_override_gates: list[str] = Field(default_factory=list)
+    qa_local_only: bool = False
     sync: bool = False
 
 
@@ -9750,6 +9753,173 @@ class PipelineCancelledError(RuntimeError):
     """Raised when the user cancels the running render pipeline."""
 
 
+class PipelineGateBlockedError(RuntimeError):
+    """Raised when Stop-on-Blocker QA stage-gate blocks ONLY the current job (batch continues)."""
+
+    def __init__(
+        self,
+        gate_id: str,
+        detail: str,
+        *,
+        qa_report: dict[str, Any] | None = None,
+        rpd_exhausted: bool = False,
+    ) -> None:
+        import video_qa as _vqa
+
+        self.gate_id = str(gate_id or "GATE_2_VOICE")
+        self.blocked_status = _vqa.GATE_BLOCKED_STATUS.get(self.gate_id, "BLOCKED_AT_GATE_1")
+        self.qa_report = dict(qa_report) if isinstance(qa_report, dict) else {}
+        self.rpd_exhausted = bool(rpd_exhausted or self.qa_report.get("rpd_exhausted"))
+        self.detail = str(detail or f"Bị chặn bởi {self.blocked_status}")
+        super().__init__(self.detail)
+
+
+def _is_blocked_gate_status(status: Any) -> bool:
+    return str(status or "").strip().upper().startswith("BLOCKED_AT_GATE_")
+
+
+def _is_qa_gate_overridden(req: OneClickPipelineReq, gate_id: str) -> bool:
+    raw = getattr(req, "qa_override_gates", None) or []
+    norm = {str(x).strip().upper() for x in raw if str(x).strip()}
+    return "ALL" in norm or str(gate_id).strip().upper() in norm
+
+
+def _enforce_pipeline_qa_gate(
+    req: OneClickPipelineReq,
+    gate_res: dict[str, Any],
+    *,
+    project_root: Path,
+    project_id: str = "",
+    video_name: str = "pipeline_stage",
+    full_report: dict[str, Any] | None = None,
+    rpd_exhausted: bool = False,
+) -> None:
+    """Enforce Stop-on-Blocker stage-gate for the current job only."""
+    import video_qa as _vqa
+
+    mode = str(getattr(req, "qa_gate_mode", "stop_on_blocker") or "stop_on_blocker").strip().lower()
+    if mode == "off" or not isinstance(gate_res, dict):
+        return
+    gate_id = str(gate_res.get("gate") or "GATE_1_SCRIPT")
+    status = str(gate_res.get("status") or "PASS").upper()
+    summary = str(gate_res.get("summary") or "")
+    if status == "WARN":
+        _update_pipeline(log_line=f"[QA Cảnh báo · {gate_id}] {summary}")
+        return
+    if status != "BLOCK":
+        return
+
+    if _is_qa_gate_overridden(req, gate_id):
+        _update_pipeline(log_line=f"[QA Override · {gate_id}] Bỏ qua cảnh báo chặn theo yêu cầu: {summary}")
+        return
+
+    if mode == "warn_only":
+        _update_pipeline(log_line=f"[QA Warn-Only · {gate_id}] {summary}")
+        return
+
+    issues = gate_res.get("issues") if isinstance(gate_res.get("issues"), list) else []
+    detected_rpd = bool(
+        rpd_exhausted
+        or (gate_res.get("metrics") or {}).get("rpd_exhausted")
+        or any((i.get("details") or {}).get("rpd_exhausted") for i in issues if isinstance(i, dict))
+    )
+    blocked_status = _vqa.GATE_BLOCKED_STATUS.get(gate_id, "BLOCKED_AT_GATE_1")
+    if isinstance(full_report, dict) and full_report:
+        report_payload = dict(full_report)
+    else:
+        input_hash = _vqa.compute_qa_input_hash(
+            None,
+            rubric_version=_vqa.QA_RUBRIC_VERSION,
+            local_only=bool(getattr(req, "qa_local_only", False)),
+            metadata={"video_name": video_name, "gate": gate_id, "summary": summary},
+        )
+        report_payload = {
+            "schema_version": _vqa.QA_SCHEMA_VERSION,
+            "rubric_version": _vqa.QA_RUBRIC_VERSION,
+            "input_hash": input_hash,
+            "cache_hit": False,
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "project_id": str(project_id or ""),
+            "video_name": video_name,
+            "video_path": "",
+            "mode": "local_only" if bool(getattr(req, "qa_local_only", False)) else "multimodal",
+            "overall_status": "BLOCK",
+            "blocked_gate": gate_id,
+            "blocked_status": blocked_status,
+            "rpd_exhausted": detected_rpd,
+            "scores": {
+                "script": gate_res.get("score", 100) if gate_id == "GATE_1_SCRIPT" else 100,
+                "voice": gate_res.get("score", 100) if gate_id == "GATE_2_VOICE" else 100,
+                "privacy": gate_res.get("score", 100) if gate_id == "GATE_3_PRIVACY" else 100,
+                "media": gate_res.get("score", 100) if gate_id == "GATE_4_MEDIA" else 100,
+                "critic": gate_res.get("score", 100) if gate_id == "GATE_5_CRITIC" else 100,
+                "overall": min(55, int(gate_res.get("score") or 40)),
+            },
+            "gates": {gate_id.lower(): gate_res},
+            "issues": issues,
+            "contact_sheet": None,
+            "ai_critic": {"used": False, "local_only": bool(getattr(req, "qa_local_only", False)), "sent_images": False},
+        }
+        try:
+            rp = _vqa.qa_report_path_for(project_root, video_name)
+            _vqa.save_qa_report(rp, report_payload)
+            report_payload["report_path"] = str(rp)
+        except Exception:
+            pass
+
+    _update_pipeline(log_line=f"[QA Chặn · {blocked_status}] {summary}")
+    raise PipelineGateBlockedError(
+        gate_id,
+        f"[{blocked_status}] {summary}",
+        qa_report=report_payload,
+        rpd_exhausted=detected_rpd,
+    )
+
+
+def _make_qa_ai_critic_caller(cfg: dict[str, Any] | None = None):
+    """Build a unified AI Critic caller that strictly honors `local_only` (zero image payload when True)."""
+    eff_cfg = dict(cfg) if isinstance(cfg, dict) else load_config()
+
+    def _call(prompt: str, *, images: tuple[Path, ...] = (), local_only: bool = False) -> dict[str, Any]:
+        safe_images: tuple[Path, ...] = () if local_only else tuple(Path(p) for p in images if Path(p).is_file())
+        if find_codex_cli() or find_agy_executable():
+            return call_configured_cli_providers(
+                prompt,
+                cfg=eff_cfg,
+                codex_caller=call_codex_cli,
+                agy_caller=call_agy_cli,
+                images=safe_images,
+                stage="qa_critic",
+                timeout=120,
+            )
+        api_key = str(eff_cfg.get("gemini_api_key") or "").strip()
+        if api_key:
+            parts: list[dict[str, Any]] = [{"text": prompt}]
+            if not local_only and safe_images:
+                import base64 as _b64
+
+                for img_p in safe_images[:1]:
+                    parts.append(
+                        {
+                            "inline_data": {
+                                "mime_type": "image/jpeg",
+                                "data": _b64.b64encode(img_p.read_bytes()).decode("ascii"),
+                            }
+                        }
+                    )
+            return call_gemini_api_provider(
+                parts,
+                api_key=api_key,
+                model=str(eff_cfg.get("gemini_model") or "gemini-2.5-flash"),
+                effort="medium",
+                response_mime_type="application/json",
+                timeout=120,
+            )
+        raise RuntimeError("Chưa có AI CLI (Codex/Antigravity) hoặc Gemini API Key cho AI Critic.")
+
+    return _call
+
+
 class NarrationReviewRequired(RuntimeError):
     def __init__(self, coverage: dict[str, Any], token: str):
         self.review = {**coverage, "token": token}
@@ -10191,7 +10361,7 @@ def _record_job_history_event(
         if idx_found >= 0:
             rec = entries.pop(idx_found)
             rec["status"] = str(status)
-            if status != "error":
+            if status != "error" and not _is_blocked_gate_status(status):
                 rec.pop("attention_hidden", None)
                 rec.pop("attention_restored_at", None)
             rec["updated_at"] = now_str
@@ -10222,8 +10392,20 @@ def _record_job_history_event(
                 "req": req_dict,
             }
         job_item["log_id"] = log_id
-        if status in ("done", "error", "stopped") and job_item.get("started_clock"):
+        if (status in ("done", "error", "stopped") or _is_blocked_gate_status(status)) and job_item.get("started_clock"):
             rec["elapsed_seconds"] = round(time.monotonic() - job_item["started_clock"], 1)
+        if _is_blocked_gate_status(status):
+            rec["blocked_gate"] = str(job_item.get("blocked_gate") or "")
+            rec["rpd_exhausted"] = bool(job_item.get("rpd_exhausted"))
+            if isinstance(job_item.get("qa_summary"), dict):
+                rec["qa_summary"] = dict(job_item["qa_summary"])
+            if isinstance(job_item.get("qa_issues"), list):
+                rec["qa_issues"] = list(job_item["qa_issues"])[:12]
+        else:
+            rec.pop("blocked_gate", None)
+            rec.pop("rpd_exhausted", None)
+            rec.pop("qa_summary", None)
+            rec.pop("qa_issues", None)
         if status == "done" and output_files:
             try:
                 out = get_project_root(pid) / "05_output"
@@ -12664,6 +12846,39 @@ def _execute_longform_vlog_pipeline(
             log_line=f"[Bước 2/5] Xong kịch bản {n_chaps} chương ({ai_src_lbl}): {ch_script.get('video_title')} · {len(disp_txt.split())} từ.",
         )
 
+        # Stage-Gate 1: Script quality & safety check
+        try:
+            import video_qa as _vqa_g1
+            import voice_engine as _ve_g1
+
+            _g1_engs = {
+                "A": str(_ve_g1.resolve_voice_preset(str(getattr(req, "voice_preset", "") or "edge_hoaimy_koc")).get("engine") or ""),
+            }
+            if str(getattr(req, "secondary_voice_preset", "") or "").strip():
+                _g1_engs["B"] = str(_ve_g1.resolve_voice_preset(str(req.secondary_voice_preset)).get("engine") or "")
+            _g1_banned = load_global_banned_words()
+            _g1_res = _vqa_g1.evaluate_gate1_script(
+                ch_script,
+                script_text=disp_txt,
+                banned_words=_g1_banned,
+                dual_voice_mode=str(getattr(req, "dual_voice_mode", "") or ""),
+                secondary_voice_preset=str(getattr(req, "secondary_voice_preset", "") or ""),
+                tts_engines=_g1_engs,
+                target_duration_sec=float(actual_target or 0.0),
+                mute_voice=bool(getattr(req, "mute_voice", False)),
+            )
+            _enforce_pipeline_qa_gate(
+                req,
+                _g1_res,
+                project_root=proj_root,
+                project_id=str(project_id or ACTIVE_PROJECT_ID),
+                video_name=f"{str(project_id or ACTIVE_PROJECT_ID)}_stage1",
+            )
+        except PipelineGateBlockedError:
+            raise
+        except Exception as _g1_exc:
+            _update_pipeline(log_line=f"[QA Gate 1 WARN] Bỏ qua lỗi phụ: {_g1_exc}")
+
         if is_selective_draft and isinstance(raw_ds, dict):
             if not is_tail_review:
                 full_ch_script_before_slice = ch_script
@@ -12959,13 +13174,39 @@ def _execute_longform_vlog_pipeline(
             _spk_voice_map = {"A": str(req.voice_preset or ""), "B": str(req.secondary_voice_preset or "")}
             for _g_idx, _g_row in enumerate(guest_cast[:2]):
                 _spk_voice_map["CD"[_g_idx]] = str(_g_row.get("voice_preset") or "")
-            _gate_errors = _check_longform_prerender_gate(
-                coverage, mute_voice=bool(req_mute_voice), speaker_voices=_spk_voice_map,
+            # Stage-Gate 2: Exact TTS engine fallback metadata + relative F0 (WARN only)
+            import video_qa as _vqa_g2
+            import voice_engine as _ve_g2
+
+            _g2_rpd = bool(
+                (voice_res or {}).get("rpd_exhausted")
+                or (
+                    int(((voice_res or {}).get("fallback_counts") or {}).get("gemini_to_edge") or 0) > 0
+                    and _ve_g2.is_gemini_tts_all_rpd_exhausted()
+                )
             )
-            if _gate_errors:
-                _msg = " · ".join(_gate_errors)
-                _update_pipeline(log_line=f"[Chốt chặn trước Render] {_msg}")
-                raise ValueError(f"Chốt chặn trước Render: {_msg}")
+            _g2_res = _vqa_g2.evaluate_gate2_voice(
+                voice_res,
+                mute_voice=bool(req_mute_voice),
+                speaker_voices=_spk_voice_map,
+                rpd_exhausted=_g2_rpd,
+            )
+            _enforce_pipeline_qa_gate(
+                req,
+                _g2_res,
+                project_root=proj_root,
+                project_id=str(project_id or ACTIVE_PROJECT_ID),
+                video_name=f"{str(project_id or ACTIVE_PROJECT_ID)}_stage2",
+                rpd_exhausted=_g2_rpd,
+            )
+            if not _is_qa_gate_overridden(req, "GATE_2_VOICE") and str(getattr(req, "qa_gate_mode", "stop_on_blocker")) != "warn_only":
+                _gate_errors = _check_longform_prerender_gate(
+                    coverage, mute_voice=bool(req_mute_voice), speaker_voices=_spk_voice_map,
+                )
+                if _gate_errors:
+                    _msg = " · ".join(_gate_errors)
+                    _update_pipeline(log_line=f"[Chốt chặn trước Render] {_msg}")
+                    raise ValueError(f"Chốt chặn trước Render: {_msg}")
             if coverage["broll_pct"] is not None and coverage.get("target_basis") != "timeline":
                 _update_pipeline(log_line=f"[Mật độ thoại] Giọng AI phủ {coverage['broll_pct']}% B-roll đủ điều kiện.")
             speakers = coverage.get("speakers") or {}
@@ -13978,6 +14219,9 @@ def _execute_longform_vlog_pipeline(
                 "av_audit": _av_audit,
                 "director_plan_id": req.director_plan_id,
                 "audio_mix": render_res.get("audio_mix"),
+                "privacy_telemetry": render_res.get("privacy_telemetry") or [],
+                "qa_gate_mode": str(getattr(req, "qa_gate_mode", "stop_on_blocker") or "stop_on_blocker"),
+                "qa_local_only": bool(getattr(req, "qa_local_only", False)),
                 "quality_gate": _build_longform_quality_gate(
                     req_vibe=str(getattr(req, "content_vibe", "") or ""),
                     eff_vibe=eff_vibe,
@@ -14036,6 +14280,52 @@ def _execute_longform_vlog_pipeline(
         except Exception as exc:
             _check_pipeline_cancelled()
             _update_pipeline(log_line=f"[Kiểm tra] Chưa đo được chuyển cảnh: {exc}")
+        # Stage-Gate 3 (Face Privacy) & Stage-Gate 4 (Media A/V) + Masked Contact Sheet & qa_report.json
+        try:
+            import video_qa as _vqa_post
+
+            _post_qa_report = _vqa_post.run_full_video_qa(
+                video_path=out_mp4,
+                project_root=proj_root,
+                project_id=str(project_id or ACTIVE_PROJECT_ID),
+                render_meta=lf_meta,
+                chapter_script=ch_script,
+                voice_telemetry=voice_res if not req_mute_voice else None,
+                privacy_telemetry=render_res.get("privacy_telemetry") or [],
+                local_only=bool(getattr(req, "qa_local_only", False)),
+                run_critic=False,
+                grid="3x3" if float(render_res.get("duration_sec") or 0.0) < 25.0 else "4x3",
+                force=True,
+                ffmpeg_bin=_lf.find_binary("ffmpeg"),
+                ffprobe_bin=_lf.find_binary("ffprobe"),
+            )
+            lf_meta["qa_summary"] = _vqa_post.summarize_qa_report(_post_qa_report)
+            _record_render_history(project_ws, out_mp4.name, lf_meta)
+            _g3_post = (_post_qa_report.get("gates") or {}).get("gate_3_privacy")
+            _g4_post = (_post_qa_report.get("gates") or {}).get("gate_4_media")
+            if isinstance(_g3_post, dict):
+                _enforce_pipeline_qa_gate(
+                    req,
+                    _g3_post,
+                    project_root=proj_root,
+                    project_id=str(project_id or ACTIVE_PROJECT_ID),
+                    video_name=out_mp4.name,
+                    full_report=_post_qa_report,
+                )
+            if isinstance(_g4_post, dict):
+                _enforce_pipeline_qa_gate(
+                    req,
+                    _g4_post,
+                    project_root=proj_root,
+                    project_id=str(project_id or ACTIVE_PROJECT_ID),
+                    video_name=out_mp4.name,
+                    full_report=_post_qa_report,
+                )
+        except PipelineGateBlockedError:
+            raise
+        except Exception as _qa_post_exc:
+            _check_pipeline_cancelled()
+            _update_pipeline(log_line=f"[QA Post-Render WARN] {_qa_post_exc}")
         exported_list.append(exported)
         _update_pipeline(step_status=(5, "done", f"{cur_ar} · Đã xuất và kiểm tra"))
         last_out_mp4 = out_mp4
@@ -15048,6 +15338,19 @@ def _run_single_project_pipeline(req: OneClickPipelineReq, project_id: str | Non
         )
     except PipelineCancelledError:
         raise
+    except PipelineGateBlockedError as exc:
+        cur_step = PIPELINE_STATE.get("current_step") or 1
+        _q_managed = threading.get_ident() == _PIPELINE_THREAD_ID
+        _update_pipeline(
+            running=None if _q_managed else False,
+            error=str(exc),
+            message=f"Chặn QA ({exc.blocked_status}) ở bước {cur_step}: {exc}",
+            step_status=(int(cur_step), "error", f"{exc.blocked_status}: {str(exc)[:100]}"),
+            log_line=f"[QA BLOCKED · {exc.blocked_status}] {exc}",
+            result={"qa_report": exc.qa_report, "blocked_gate": exc.gate_id, "blocked_status": exc.blocked_status},
+        )
+        if _q_managed:
+            raise
     except Exception as exc:
         if "PIPELINE_CANCELLED" in str(exc) or PIPELINE_CANCEL_EVENT.is_set():
             raise PipelineCancelledError("Người dùng đã bấm Dừng ngay.") from exc
@@ -15135,7 +15438,7 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "prev_project_id", "series_shared_brief", "series_episode_focus", "series_prev_recap_hook",
             "insert_opening", "insert_opening_916", "insert_ending", "insert_ending_916",
             "insert_transition_default", "insert_transition_default_916", "insert_xfade_style",
-            "clip_audio_mode",
+            "clip_audio_mode", "qa_gate_mode",
         )
         for sf_k in str_fields:
             if sf_k in pc and pc[sf_k] is not None:
@@ -15150,10 +15453,13 @@ def _req_for_project(req: OneClickPipelineReq, pid: str, multi_projects: bool) -
             "preserve_clips", "regenerate_script", "force_tts", "disable_flash_shake",
             "enable_extra_overlays", "enable_channel_hud", "disable_photo_cards",
             "face_blur_enabled", "plate_blur_enabled", "insert_title_on_opening", "multi_style_vary_script",
+            "qa_local_only",
         )
         for bf_k in bool_fields:
             if bf_k in pc:
                 upd[bf_k] = bool(pc[bf_k])
+        if isinstance(pc.get("qa_override_gates"), list):
+            upd["qa_override_gates"] = [str(x).strip().upper() for x in pc["qa_override_gates"] if str(x).strip()]
         if isinstance(pc.get("output_styles"), list):
             upd["output_styles"] = [str(x).strip() for x in pc["output_styles"] if str(x).strip()]
         if "reaction_sticker_files" in pc and isinstance(pc.get("reaction_sticker_files"), list):
@@ -15661,6 +15967,68 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     "error": "Đã dừng ngay theo yêu cầu.",
                 })
                 break
+            except PipelineGateBlockedError as exc:
+                import video_qa as _vqa_w
+
+                _qa_sum = _vqa_w.summarize_qa_report(exc.qa_report) if exc.qa_report else None
+                _qa_iss = (exc.qa_report.get("issues") or [])[:12] if isinstance(exc.qa_report, dict) else []
+                with PIPELINE_LOCK:
+                    ACTIVE_PIPELINE_JOB_ITEM = None
+                    _persist_live_queue_locked()
+                    job_item["blocked_gate"] = exc.gate_id
+                    job_item["rpd_exhausted"] = bool(exc.rpd_exhausted)
+                    job_item["qa_summary"] = _qa_sum
+                    job_item["qa_issues"] = _qa_iss
+                    retry_id = f"{pid}_{int(time.time() * 1000)}_{q_idx}"
+                    FAILED_JOB_REQUESTS[retry_id] = job_req.model_dump()
+                    _record_job_history_event(
+                        job_item,
+                        exc.blocked_status,
+                        detail=str(exc.detail)[:260],
+                    )
+                    PIPELINE_STATE["queue_completed"] = int(PIPELINE_STATE.get("queue_completed") or 0) + 1
+                    PIPELINE_STATE["session_history"] = (
+                        PIPELINE_STATE.get("session_history", [])
+                        + [
+                            {
+                                "project_id": pid,
+                                "project_name": pname,
+                                "pipeline_category": job_summary["pipeline_category"],
+                                "duration_sec": job_summary["duration_sec"],
+                                "series_name": job_summary.get("series_name") or "",
+                                "series_ep_index": int(job_summary.get("series_ep_index") or 0),
+                                "series_ep_total": int(job_summary.get("series_ep_total") or 0),
+                                "quality_preset": job_summary.get("quality_preset") or "",
+                                "smoke_test_sec": float(job_summary.get("smoke_test_sec") or 0.0),
+                                "log_id": str(job_item.get("log_id") or ""),
+                                "status": exc.blocked_status,
+                                "blocked_gate": exc.gate_id,
+                                "rpd_exhausted": bool(exc.rpd_exhausted),
+                                "qa_summary": _qa_sum,
+                                "retry_id": retry_id,
+                                "output_files": [],
+                                "detail": str(exc.detail)[:180],
+                                "finished_at": time.strftime("%H:%M:%S"),
+                            }
+                        ]
+                    )[-30:]
+                batch_summary.append({
+                    "project_id": pid,
+                    "project_name": pname,
+                    "pipeline_category": job_summary["pipeline_category"],
+                    "ok": False,
+                    "blocked": True,
+                    "blocked_gate": exc.gate_id,
+                    "blocked_status": exc.blocked_status,
+                    "rpd_exhausted": bool(exc.rpd_exhausted),
+                    "error": str(exc.detail),
+                })
+                _update_pipeline(
+                    log_line=(
+                        f"[Hàng đợi {q_idx}/{total_so_far} · {pname} · {exc.blocked_status}] "
+                        f"{exc.detail} -> Chuyển tiếp project kế trong lô (không auto-retry)."
+                    )
+                )
             except Exception as exc:
                 with PIPELINE_LOCK:
                     ACTIVE_PIPELINE_JOB_ITEM = None
@@ -15701,7 +16069,8 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                 _update_pipeline(log_line=f"[Hàng đợi {q_idx}/{total_so_far} · {pname} LỖI] {exc}")
 
         ok_cnt = sum(1 for x in batch_summary if x.get("ok"))
-        fail_list = [str(x.get("project_name") or x["project_id"]) for x in batch_summary if not x.get("ok") and not x.get("cancelled")]
+        blocked_list = [f"{x.get('project_name') or x['project_id']} ({x.get('blocked_status')})" for x in batch_summary if x.get("blocked")]
+        fail_list = [str(x.get("project_name") or x["project_id"]) for x in batch_summary if not x.get("ok") and not x.get("cancelled") and not x.get("blocked")]
         soft_stopped = PIPELINE_STOP_AFTER_CURRENT.is_set() and not cancelled_mid_job
 
         with PIPELINE_LOCK:
@@ -15765,8 +16134,13 @@ def _run_pipeline_worker(_initial_req: OneClickPipelineReq | None = None) -> Non
                     PIPELINE_STATE["error"] = single_err
             else:
                 PIPELINE_STATE["stopped"] = False
-                summary_msg = f"Hoàn tất hàng đợi {ok_cnt}/{len(batch_summary)} tác vụ" + (f" (Lỗi: {', '.join(fail_list)})" if fail_list else " thành công!")
-                PIPELINE_STATE["error"] = "" if ok_cnt > 0 else "Tất cả tác vụ trong hàng đợi đều lỗi"
+                tail_notes: list[str] = []
+                if blocked_list:
+                    tail_notes.append(f"Chặn QA: {', '.join(blocked_list)}")
+                if fail_list:
+                    tail_notes.append(f"Lỗi: {', '.join(fail_list)}")
+                summary_msg = f"Hoàn tất hàng đợi {ok_cnt}/{len(batch_summary)} tác vụ" + (f" ({' · '.join(tail_notes)})" if tail_notes else " thành công!")
+                PIPELINE_STATE["error"] = "" if ok_cnt > 0 else ("Tác vụ bị chặn bởi QA Gate" if blocked_list and not fail_list else "Tất cả tác vụ trong hàng đợi đều lỗi")
                 PIPELINE_STATE["current_step"] = 5
                 PIPELINE_STATE["current_tab"] = "tab5"
                 PIPELINE_STATE["percent"] = 100
@@ -16868,18 +17242,25 @@ def api_pipeline_history_list(status: str = "", q: str = "", limit: int = 200):
         "stopped": 0,
         "interrupted": 0,
         "error": 0,
+        "blocked": 0,
         "deleted": 0,
         "queued": 0,
         "running": 0,
     }
     filtered: list[dict[str, Any]] = []
     for e in all_entries:
-        st = str(e.get("status") or "").lower()
-        if st in counts:
+        st_raw = str(e.get("status") or "")
+        st = st_raw.lower()
+        if _is_blocked_gate_status(st_raw):
+            counts["blocked"] += 1
+        elif st in counts:
             counts[st] += 1
         if st_filter:
             if st_filter == "paused":
                 if st not in ("stopped", "interrupted"):
+                    continue
+            elif st_filter == "blocked":
+                if not _is_blocked_gate_status(st_raw):
                     continue
             elif st != st_filter:
                 continue
@@ -16950,6 +17331,16 @@ def api_pipeline_history_requeue(log_id: str, payload: dict[str, Any] | None = N
     if body.get("use_current_ai") is True:
         clean_upd.update(_job_ai_defaults(load_config()))
     merged_req = {**entry["req"], **clean_upd}
+    override_qa = body.get("override_qa_gate")
+    if override_qa:
+        cur_overrides = [str(x).strip().upper() for x in (merged_req.get("qa_override_gates") or []) if str(x).strip()]
+        if isinstance(override_qa, str) and override_qa.strip() and override_qa.strip().lower() != "true":
+            target_gate = override_qa.strip().upper()
+        else:
+            target_gate = str(entry.get("blocked_gate") or "ALL").strip().upper() or "ALL"
+        if target_gate not in cur_overrides:
+            cur_overrides.append(target_gate)
+        merged_req["qa_override_gates"] = cur_overrides
     merged_req["narration_review_action"] = review_action or ""
     merged_req["narration_review_token"] = review.get("token") if review_action and review.get("token") else ""
     if not review_action:
@@ -16958,11 +17349,12 @@ def api_pipeline_history_requeue(log_id: str, payload: dict[str, Any] | None = N
     merged_req.pop("queue_jobs", None)
     merged_req.pop("project_ids", None)
     merged_req.pop("project_configs", None)
-    if review_action:
+    is_blocked_entry = _is_blocked_gate_status(entry.get("status"))
+    if review_action or override_qa:
         merged_req["resume_from_checkpoint"] = True
     elif resume_opt is not None:
         merged_req["resume_from_checkpoint"] = bool(resume_opt)
-    elif entry.get("status") in ("stopped", "interrupted", "error") and (
+    elif (entry.get("status") in ("stopped", "interrupted", "error") or is_blocked_entry) and (
         not clean_upd or merged_req.get("pipeline_category") == "long_vlog"
     ):
         merged_req["resume_from_checkpoint"] = True
@@ -16976,7 +17368,7 @@ def api_pipeline_history_requeue(log_id: str, payload: dict[str, Any] | None = N
 
     pid = str(entry.get("project_id") or ACTIVE_PROJECT_ID)
     pname = str(entry.get("project_name") or pid)
-    recovering_error = entry.get("status") == "error"
+    recovering_error = entry.get("status") == "error" or is_blocked_entry
     if body.get("recover_error") and not recovering_error:
         raise HTTPException(status_code=409, detail="Tác vụ này đã được đưa lại vào hàng đợi.")
     new_job: dict[str, Any] = {
@@ -16998,7 +17390,7 @@ def api_pipeline_history_requeue(log_id: str, payload: dict[str, Any] | None = N
         if recovering_error:
             with JOB_HISTORY_LOCK:
                 current = next((row for row in _load_job_history_unlocked() if row.get("log_id") == lid), None)
-            if not current or current.get("status") != "error":
+            if not current or not (current.get("status") == "error" or _is_blocked_gate_status(current.get("status"))):
                 raise HTTPException(status_code=409, detail="Tác vụ này đã được đưa lại vào hàng đợi.")
             LIVE_PIPELINE_QUEUE.insert(0, new_job)
         else:
@@ -17056,7 +17448,7 @@ def api_pipeline_history_set_attention(log_id: str, payload: dict[str, Any]):
     with JOB_HISTORY_LOCK:
         entries = _load_job_history_unlocked()
         entry = next((row for row in entries if row.get("log_id") == log_id), None)
-        if not entry or entry.get("status") != "error":
+        if not entry or not (entry.get("status") == "error" or _is_blocked_gate_status(entry.get("status"))):
             raise HTTPException(status_code=404, detail="Tác vụ không còn trong danh sách lỗi.")
         if bool(entry.get("attention_hidden")) != hidden:
             if hidden:
@@ -17176,7 +17568,8 @@ def _attention_jobs(_history_mtime: int, _backup_mtime: int) -> tuple[list[dict[
     attention = []
     hidden = []
     for row in rows:
-        if row.get("status") != "error" or not row.get("log_id") or not isinstance(row.get("req"), dict):
+        row_st = str(row.get("status") or "")
+        if not (row_st == "error" or _is_blocked_gate_status(row_st)) or not row.get("log_id") or not isinstance(row.get("req"), dict):
             continue
         detail = str(row.get("detail") or "")
         review = row.get("narration_review")
@@ -17185,6 +17578,12 @@ def _attention_jobs(_history_mtime: int, _backup_mtime: int) -> tuple[list[dict[
             continue
         group.append({
             "log_id": row["log_id"],
+            "status": row_st,
+            "blocked_gate": str(row.get("blocked_gate") or ""),
+            "rpd_exhausted": bool(row.get("rpd_exhausted")),
+            "qa_summary": row.get("qa_summary") if isinstance(row.get("qa_summary"), dict) else None,
+            "qa_issues": row.get("qa_issues") if isinstance(row.get("qa_issues"), list) else [],
+            "updated_at": row.get("updated_at") or row.get("created_at") or "",
             "project_name": row.get("project_name") or row.get("project_id"),
             "provider": row["req"].get("ai_provider"),
             **{key: row["req"].get(key) for key in AI_JOB_DEFAULTS},
@@ -18358,6 +18757,7 @@ def api_list_project_outputs(project_id: str = Query("all")):
                     "is_super_draft": is_super_draft_item,
                     "origin_req_summary": orig_summary,
                     "av_audit": (r_meta or {}).get("av_audit"),
+                    "qa_summary": (r_meta or {}).get("qa_summary"),
                     "thumbnail_ready": t_ready,
                     "thumbnail_url": f"/api/projects/outputs/thumbnail?project_id={pid}&name={mp4.name}&t={int(t_file.stat().st_mtime)}" if t_ready else "",
                     "thumbnail_rel_path": f"05_output/_thumbnails/{t_file.name}",
@@ -18775,6 +19175,144 @@ def api_load_output_full_config(project_id: str = Query(...), output_name: str =
     return {"ok": True, "config": merged, "has_snapshot": snap is not None,
             "fallback_fields": fallback_fields, "has_saved_bgm": bool(snap and snap.get("bgm_path")),
             "has_requested_config": bool(requested)}
+
+
+class OutputAiReviewReq(BaseModel):
+    project_id: str = ""
+    name: str
+    force: bool = False
+    local_only: bool = False
+    run_critic: bool = True
+    grid: Literal["3x3", "4x3"] = "4x3"
+
+
+@app.get("/api/outputs/ai-review")
+def api_get_output_ai_review(project_id: str = Query(""), name: str = Query(...)):
+    import video_qa as _vqa
+
+    pid = str(project_id or ACTIVE_PROJECT_ID).strip() or ACTIVE_PROJECT_ID
+    p_root = _series_project_path(pid)
+    if p_root is None:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy Project `{pid}`.")
+    safe_name = Path(name).name
+    mp4_fp = (p_root / "05_output" / safe_name).resolve()
+    if not mp4_fp.is_relative_to((p_root / "05_output").resolve()) or not mp4_fp.is_file():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy video `{safe_name}`.")
+    rp = _vqa.qa_report_path_for(p_root, safe_name)
+    if not rp.is_file():
+        return {"ok": True, "exists": False, "report": None, "contact_sheet_url": ""}
+    try:
+        report = json.loads(rp.read_text(encoding="utf-8-sig"))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Không đọc được qa_report.json: {exc}") from exc
+    cs_p = _vqa.contact_sheet_path_for(p_root, safe_name)
+    cs_url = (
+        f"/api/outputs/qa-contact-sheet?project_id={requests.utils.quote(pid, safe='')}&name={requests.utils.quote(safe_name, safe='')}&t={int(cs_p.stat().st_mtime)}"
+        if cs_p.is_file()
+        else ""
+    )
+    return {
+        "ok": True,
+        "exists": True,
+        "report": report,
+        "qa_summary": _vqa.summarize_qa_report(report),
+        "contact_sheet_url": cs_url,
+    }
+
+
+@app.post("/api/outputs/ai-review")
+def api_run_output_ai_review(req: OutputAiReviewReq):
+    import longform_vlog as _lf
+    import video_qa as _vqa
+
+    pid = str(req.project_id or ACTIVE_PROJECT_ID).strip() or ACTIVE_PROJECT_ID
+    p_root = _series_project_path(pid)
+    if p_root is None:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy Project `{pid}`.")
+    safe_name = Path(req.name).name
+    mp4_fp = (p_root / "05_output" / safe_name).resolve()
+    if not mp4_fp.is_relative_to((p_root / "05_output").resolve()) or not mp4_fp.is_file():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy video `{safe_name}`.")
+
+    ws_dir = p_root / "04_workspace"
+    r_meta: dict[str, Any] = {}
+    hist_p = ws_dir / "render_history.json"
+    if hist_p.is_file():
+        try:
+            hm = json.loads(hist_p.read_text(encoding="utf-8-sig"))
+            if isinstance(hm, dict) and isinstance(hm.get(safe_name), dict):
+                r_meta = dict(hm[safe_name])
+        except Exception:
+            r_meta = {}
+
+    ch_script: dict[str, Any] | None = None
+    ch_p = ws_dir / "longform_chapters.json"
+    if ch_p.is_file():
+        try:
+            loaded_ch = json.loads(ch_p.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded_ch, dict):
+                ch_script = loaded_ch
+        except Exception:
+            ch_script = None
+
+    script_txt = ""
+    disp_p = ws_dir / "kich_ban_hien_thi.md"
+    if disp_p.is_file():
+        try:
+            script_txt = disp_p.read_text(encoding="utf-8-sig").strip()
+        except Exception:
+            script_txt = ""
+
+    ai_caller = _make_qa_ai_critic_caller(load_config()) if req.run_critic else None
+    report = _vqa.run_full_video_qa(
+        video_path=mp4_fp,
+        project_root=p_root,
+        project_id=pid,
+        render_meta=r_meta,
+        chapter_script=ch_script,
+        script_text=script_txt,
+        banned_words=load_global_banned_words(),
+        local_only=bool(req.local_only),
+        run_critic=bool(req.run_critic),
+        ai_caller=ai_caller,
+        grid=str(req.grid or "4x3"),
+        force=bool(req.force),
+        ffmpeg_bin=_lf.find_binary("ffmpeg"),
+        ffprobe_bin=_lf.find_binary("ffprobe"),
+    )
+    qa_sum = _vqa.summarize_qa_report(report)
+    if r_meta is not None:
+        r_meta["qa_summary"] = qa_sum
+        _record_render_history(ws_dir, safe_name, r_meta)
+
+    cs_p = _vqa.contact_sheet_path_for(p_root, safe_name)
+    cs_url = (
+        f"/api/outputs/qa-contact-sheet?project_id={requests.utils.quote(pid, safe='')}&name={requests.utils.quote(safe_name, safe='')}&t={int(cs_p.stat().st_mtime)}"
+        if cs_p.is_file()
+        else ""
+    )
+    return {
+        "ok": True,
+        "report": report,
+        "qa_summary": qa_sum,
+        "contact_sheet_url": cs_url,
+    }
+
+
+@app.get("/api/outputs/qa-contact-sheet")
+def api_get_output_qa_contact_sheet(project_id: str = Query(""), name: str = Query(...)):
+    import video_qa as _vqa
+
+    pid = str(project_id or ACTIVE_PROJECT_ID).strip() or ACTIVE_PROJECT_ID
+    p_root = _series_project_path(pid)
+    if p_root is None:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy Project `{pid}`.")
+    safe_name = Path(name).name
+    cs_p = _vqa.contact_sheet_path_for(p_root, safe_name).resolve()
+    qa_root = _vqa.qa_reports_dir(p_root).resolve()
+    if not cs_p.is_relative_to(qa_root) or not cs_p.is_file():
+        raise HTTPException(status_code=404, detail="Chưa có Contact Sheet cho video này.")
+    return FileResponse(cs_p, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=60"})
 
 
 def _parse_tweak_time_ranges(raw: Any) -> list[list[float]]:
