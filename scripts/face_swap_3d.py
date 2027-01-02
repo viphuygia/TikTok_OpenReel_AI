@@ -491,6 +491,7 @@ def swap_face_in_roi(
     box_xyxy: tuple[int, int, int, int],
     *,
     model_id: str = "pixar_girl_sweet",
+    hint_kps: Any = None,
 ) -> bool:
     """Replace a face inside `box_xyxy` with the selected 3D model preset in-place.
 
@@ -501,7 +502,7 @@ def swap_face_in_roi(
     fh, fw = frame_bgr.shape[:2]
     x1, y1, x2, y2 = (int(box_xyxy[0]), int(box_xyxy[1]), int(box_xyxy[2]), int(box_xyxy[3]))
     bw, bh = max(1, x2 - x1), max(1, y2 - y1)
-    if bw < 20 or bh < 20:
+    if bw < 16 or bh < 16:
         return False
 
     # Expand search region slightly so YuNet catches all 5 landmarks reliably
@@ -541,19 +542,40 @@ def swap_face_in_roi(
                 kps_roi = _detect_best_kps(cv2, roi_boost, score_thresh=0.26)
             except Exception:
                 kps_roi = None
+        used_hint_kps = False
+        if kps_roi is None and isinstance(hint_kps, (list, tuple, np.ndarray)) and len(hint_kps) == 5:
+            try:
+                rw_roi, rh_roi = float(roi.shape[1]), float(roi.shape[0])
+                pts_h = np.array([[float(p[0]) - float(rx1), float(p[1]) - float(ry1)] for p in hint_kps], dtype=np.float32)
+                if np.all(np.isfinite(pts_h)) and np.all(
+                    (pts_h[:, 0] >= -0.15 * rw_roi)
+                    & (pts_h[:, 0] <= 1.15 * rw_roi)
+                    & (pts_h[:, 1] >= -0.15 * rh_roi)
+                    & (pts_h[:, 1] <= 1.15 * rh_roi)
+                ):
+                    kps_roi = pts_h
+                    used_hint_kps = True
+            except Exception:
+                kps_roi = None
         if kps_roi is None:
             return False
-        if det_scale < 1.0:
+        if (not used_hint_kps) and det_scale < 1.0:
             kps_roi = kps_roi / float(det_scale)
 
-        # Reject extreme side profile (>~70° yaw) so caller falls back to smooth privacy blur instead of stretching
+        # Reject extreme near-90° side profile while keeping natural 3/4 angles (~65° yaw) on the 3D model
         eye_dist = float(np.linalg.norm(kps_roi[0] - kps_roi[1]))
         eye_mid_x = float(0.5 * (kps_roi[0][0] + kps_roi[1][0]))
         eye_mid_y = float(0.5 * (kps_roi[0][1] + kps_roi[1][1]))
         mouth_mid_y = float(0.5 * (kps_roi[3][1] + kps_roi[4][1]))
         nose_x = float(kps_roi[2][0])
         yaw_asym = abs(nose_x - eye_mid_x) / max(1.0, 0.5 * eye_dist)
-        if eye_dist < max(6.0, bw * 0.17) or yaw_asym > 0.72 or (mouth_mid_y - eye_mid_y) < max(6.0, bh * 0.16):
+        if (
+            eye_dist < max(5.0, bw * 0.11)
+            or eye_dist < 4.0
+            or (mouth_mid_y - eye_mid_y) < max(5.0, bh * 0.11)
+            or (mouth_mid_y - eye_mid_y) < 4.0
+            or yaw_asym > 1.18
+        ):
             return False
 
         aligned = _align_crop(cv2, roi, kps_roi, _ARCFACE_DST_128, 128)

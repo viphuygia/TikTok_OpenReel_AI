@@ -1240,6 +1240,17 @@ class _FaceEngine:
                         lap_var = float(cv2.Laplacian(g_crop, cv2.CV_64F).var())
                 except Exception:
                     lap_var = 100.0
+                kps_pts = (
+                    [
+                        [round(float(row[4]), 2), round(float(row[5]), 2)],
+                        [round(float(row[6]), 2), round(float(row[7]), 2)],
+                        [round(float(row[8]), 2), round(float(row[9]), 2)],
+                        [round(float(row[10]), 2), round(float(row[11]), 2)],
+                        [round(float(row[12]), 2), round(float(row[13]), 2)],
+                    ]
+                    if len(row) >= 14
+                    else None
+                )
                 results.append(
                     {
                         "box": (bx, by, bw, bh),
@@ -1247,6 +1258,7 @@ class _FaceEngine:
                         "quality": quality,
                         "emb": emb,
                         "lap_var": lap_var,
+                        "kps": kps_pts,
                     }
                 )
             return results
@@ -1273,6 +1285,7 @@ class _FaceEngine:
                         "quality": float(quality),
                         "emb": emb,
                         "lap_var": lap_var,
+                        "kps": None,
                     }
                 )
         return results
@@ -2437,8 +2450,9 @@ def _dedupe_frame_boxes(frame_boxes: dict[int, list[tuple[Any, ...]]]) -> dict[i
             b_style = str(b[5] or "gaussian") if len(b) >= 6 else "gaussian"
             b_model = str(b[6] or "virtual_girl_3d") if len(b) >= 7 else "virtual_girl_3d"
             is_pad = bool(b[7]) if len(b) >= 8 else False
+            b_kps = b[8] if len(b) >= 9 else None
             area = max(0, x2 - x1) * max(0, y2 - y1)
-            ranked.append(((0 if is_pad else 1, style_rank.get(b_style, 0), area), (x1, y1, x2, y2, icon_id, b_style, b_model)))
+            ranked.append(((0 if is_pad else 1, style_rank.get(b_style, 0), area), (x1, y1, x2, y2, icon_id, b_style, b_model, is_pad, b_kps)))
         ranked.sort(key=lambda item: item[0], reverse=True)
         kept: list[tuple[Any, ...]] = []
         for _, cand in ranked:
@@ -2485,6 +2499,7 @@ def _apply_roi_mask(
             x1, y1, x2, y2, icon_id = int(box[0]), int(box[1]), int(box[2]), int(box[3]), "cool"
         box_style = str(box[5] or style) if len(box) >= 6 else style
         box_model = str(box[6] or face_model) if len(box) >= 7 else face_model
+        box_kps = box[8] if len(box) >= 9 else None
         x1c = max(0, min(fw - 1, x1))
         y1c = max(0, min(fh - 1, y1))
         x2c = max(0, min(fw, x2))
@@ -2501,7 +2516,7 @@ def _apply_roi_mask(
         if box_style == "ai_face_3d":
             try:
                 import face_swap_3d as _fs3d
-                if _fs3d.swap_face_in_roi(cv2, frame, (x1c, y1c, x2c, y2c), model_id=box_model):
+                if _fs3d.swap_face_in_roi(cv2, frame, (x1c, y1c, x2c, y2c), model_id=box_model, hint_kps=box_kps):
                     continue
             except Exception:
                 pass
@@ -2978,7 +2993,51 @@ def _build_masked_frame_boxes(
             return pool[idx_pick % len(pool)]
         return pool[seg_idx % len(pool)]
 
-    def _add_box(fi: int, cx: float, cy: float, bw: float, bh: float, icon_id: str, seg_style: str, seg_model: str, is_pad: bool = False) -> None:
+    def _valid_kps(kps_raw: Any) -> list[list[float]] | None:
+        if not isinstance(kps_raw, (list, tuple)) or len(kps_raw) != 5:
+            return None
+        out: list[list[float]] = []
+        for pt in kps_raw:
+            if not isinstance(pt, (list, tuple)) or len(pt) < 2:
+                return None
+            out.append([float(pt[0]), float(pt[1])])
+        return out
+
+    def _shift_kps(kps_raw: Any, dx: float, dy: float) -> list[list[float]] | None:
+        pts = _valid_kps(kps_raw)
+        if pts is None:
+            return None
+        return [[round(p[0] + dx, 2), round(p[1] + dy, 2)] for p in pts]
+
+    def _interp_kps(node_a: dict[str, Any], node_b: dict[str, Any], alpha: float, cur_cx: float, cur_cy: float) -> list[list[float]] | None:
+        ka = _valid_kps(node_a.get("kps"))
+        kb = _valid_kps(node_b.get("kps"))
+        if ka is not None and kb is not None:
+            return [
+                [
+                    round(ka[i][0] * (1.0 - alpha) + kb[i][0] * alpha, 2),
+                    round(ka[i][1] * (1.0 - alpha) + kb[i][1] * alpha, 2),
+                ]
+                for i in range(5)
+            ]
+        if ka is not None:
+            return _shift_kps(ka, cur_cx - float(node_a["cx"]), cur_cy - float(node_a["cy"]))
+        if kb is not None:
+            return _shift_kps(kb, cur_cx - float(node_b["cx"]), cur_cy - float(node_b["cy"]))
+        return None
+
+    def _add_box(
+        fi: int,
+        cx: float,
+        cy: float,
+        bw: float,
+        bh: float,
+        icon_id: str,
+        seg_style: str,
+        seg_model: str,
+        is_pad: bool = False,
+        kps: list[list[float]] | None = None,
+    ) -> None:
         ew = bw * padding
         eh = bh * padding * 1.06
         x1 = max(0, int(round(cx - ew * 0.5)))
@@ -2986,7 +3045,7 @@ def _build_masked_frame_boxes(
         x2 = min(orig_w, int(round(cx + ew * 0.5)))
         y2 = min(orig_h, int(round(cy + eh * 0.52)))
         if x2 - x1 >= 4 and y2 - y1 >= 4:
-            frame_boxes.setdefault(fi, []).append((x1, y1, x2, y2, icon_id, seg_style, seg_model, bool(is_pad)))
+            frame_boxes.setdefault(fi, []).append((x1, y1, x2, y2, icon_id, seg_style, seg_model, bool(is_pad), kps))
 
     max_frame_idx = max(0, total_frames - 1) if total_frames > 0 else 10**7
 
@@ -2995,6 +3054,7 @@ def _build_masked_frame_boxes(
         if len(seg) >= 3:
             _alpha = 0.52
             _sm = [dict(n) for n in seg]
+            _raw_centers = [(float(n["cx"]), float(n["cy"])) for n in seg]
             for _k_s in ("cx", "cy", "w", "h"):
                 _fwd = [float(_sm[0][_k_s])]
                 for _ii in range(1, len(_sm)):
@@ -3005,6 +3065,13 @@ def _build_masked_frame_boxes(
                     _bwd[_ii] = _alpha * _fwd[_ii] + (1.0 - _alpha) * _bwd[_ii + 1]
                 for _ii in range(len(_sm)):
                     _sm[_ii][_k_s] = _bwd[_ii]
+            for _ii in range(len(_sm)):
+                if _sm[_ii].get("kps") is not None:
+                    _sm[_ii]["kps"] = _shift_kps(
+                        _sm[_ii]["kps"],
+                        float(_sm[_ii]["cx"]) - _raw_centers[_ii][0],
+                        float(_sm[_ii]["cy"]) - _raw_centers[_ii][1],
+                    )
             seg = _sm
         dom_cid = _dominant_cid(seg)
         ov = (face_overrides or {}).get(dom_cid) if (dom_cid and isinstance(face_overrides, dict)) else None
@@ -3012,9 +3079,10 @@ def _build_masked_frame_boxes(
         seg_model = str((ov or {}).get("face_model") or default_face_model)
         seg_icon = _pick_seg_icon(seg, seg_idx, override_icon=(ov or {}).get("icon"))
         first = seg[0]
+        first_kps = _valid_kps(first.get("kps"))
         f0 = int(first["frame"])
         for fi in range(max(0, f0 - pad_edge_frames), f0):
-            _add_box(fi, first["cx"], first["cy"], first["w"], first["h"], seg_icon, seg_style, seg_model, is_pad=True)
+            _add_box(fi, first["cx"], first["cy"], first["w"], first["h"], seg_icon, seg_style, seg_model, is_pad=True, kps=first_kps)
 
         for k in range(len(seg) - 1):
             a = seg[k]
@@ -3024,23 +3092,27 @@ def _build_masked_frame_boxes(
             span = max(1, fb - fa)
             for fi in range(fa, fb):
                 alpha = (fi - fa) / float(span)
+                icx = a["cx"] * (1.0 - alpha) + b["cx"] * alpha
+                icy = a["cy"] * (1.0 - alpha) + b["cy"] * alpha
                 _add_box(
                     fi,
-                    a["cx"] * (1.0 - alpha) + b["cx"] * alpha,
-                    a["cy"] * (1.0 - alpha) + b["cy"] * alpha,
+                    icx,
+                    icy,
                     a["w"] * (1.0 - alpha) + b["w"] * alpha,
                     a["h"] * (1.0 - alpha) + b["h"] * alpha,
                     seg_icon,
                     seg_style,
                     seg_model,
                     is_pad=False,
+                    kps=_interp_kps(a, b, alpha, icx, icy),
                 )
 
         last = seg[-1]
+        last_kps = _valid_kps(last.get("kps"))
         fl = int(last["frame"])
-        _add_box(fl, last["cx"], last["cy"], last["w"], last["h"], seg_icon, seg_style, seg_model, is_pad=False)
+        _add_box(fl, last["cx"], last["cy"], last["w"], last["h"], seg_icon, seg_style, seg_model, is_pad=False, kps=last_kps)
         for fi in range(fl + 1, min(max_frame_idx + 1, fl + 1 + pad_edge_frames)):
-            _add_box(fi, last["cx"], last["cy"], last["w"], last["h"], seg_icon, seg_style, seg_model, is_pad=True)
+            _add_box(fi, last["cx"], last["cy"], last["w"], last["h"], seg_icon, seg_style, seg_model, is_pad=True, kps=last_kps)
 
     return _dedupe_frame_boxes(frame_boxes)
 
@@ -3284,6 +3356,12 @@ def apply_face_privacy_to_clip(
                             if cluster_items
                             else (None, -1.0)
                         )
+                        raw_kps = d.get("kps")
+                        scaled_kps = (
+                            [[round(float(pt[0]) / scale, 2), round(float(pt[1]) / scale, 2)] for pt in raw_kps]
+                            if isinstance(raw_kps, (list, tuple)) and len(raw_kps) == 5
+                            else None
+                        )
                         kf_list.append(
                             {
                                 "cx": (bx + bw * 0.5) / scale,
@@ -3293,6 +3371,7 @@ def apply_face_privacy_to_clip(
                                 "score": float(d.get("score") or 0.75),
                                 "best_id": cid,
                                 "best_sim": sim,
+                                "kps": scaled_kps,
                             }
                         )
                     keyframes.append((fi, kf_list))

@@ -3217,7 +3217,7 @@ class PipelineSmokeTests(unittest.TestCase):
         # 3. YuNet-first ROI landmarks with SCRFD fallback & side-profile yaw rejection + gated tilted recovery
         self.assertIn("_ensure_scrfd_kps_detector", fs_src)
         self.assertLess(fs_src.find("_YUNET_DET.detect(bgr_img)"), fs_src.find("scrfd.detect(bgr_img)"))
-        self.assertIn("yaw_asym > 0.72", fs_src)
+        self.assertIn("yaw_asym > 1.18", fs_src)
         fp_src = (SCRIPTS_DIR / "face_privacy.py").read_text(encoding="utf-8")
         self.assertIn("enable_tilt_recovery: bool = False", fp_src)
         self.assertIn("for angle in (-22.0, 22.0):", fp_src)
@@ -4514,7 +4514,7 @@ class PipelineSmokeTests(unittest.TestCase):
         import face_privacy as _fp
         import face_swap_3d as _fs3d
 
-        # 1. Overlapping boxes (real ai_face_3d vs padded emoji) -> keep ONLY real ai_face_3d as 7-tuple
+        # 1. Overlapping boxes (real ai_face_3d vs padded emoji) -> keep ONLY real ai_face_3d as 9-tuple (with is_pad + kps slot)
         raw = {
             10: [
                 (100, 100, 220, 220, "cool", "emoji", "virtual_girl_3d", True),
@@ -4526,7 +4526,7 @@ class PipelineSmokeTests(unittest.TestCase):
         deduped = _fp._dedupe_frame_boxes(raw)
         self.assertEqual(len(deduped[10]), 2)
         for box in deduped[10]:
-            self.assertEqual(len(box), 7)
+            self.assertEqual(len(box), 9)
         styles = sorted(b[5] for b in deduped[10])
         self.assertEqual(styles, ["ai_face_3d", "ai_face_3d"])
 
@@ -4938,6 +4938,79 @@ class PipelineSmokeTests(unittest.TestCase):
                 self.assertEqual(vv_p.name, "vietvoice_south_nam_interview.mp3")
                 vn_p = _ve.get_permanent_voice_preview_path("vieneu_south_adam", accent="central")
                 self.assertEqual(vn_p.name, "vieneu_south_adam.mp3")
+
+    def test_v1188_director_soul_unlock_prosody_bgm_and_camera_fx(self) -> None:
+        import longform_vlog as _lf
+
+        sample_chs = [
+            {
+                "index": 1,
+                "narration_blocks": [
+                    {"speaker": "A", "offset_ratio": 0.05, "frame_id": "F01", "emotion": "chill", "text": "Buổi chiều bên sông yên ả, ánh nắng trải nhẹ trên mặt nước phẳng lặng."},
+                    {"speaker": "A", "offset_ratio": 0.50, "frame_id": "F02", "emotion": "sigh", "text": "Đi xa một chút mới thấy lòng mình nhẹ hơn sau bao ngày vội vã."},
+                    {"speaker": "A", "offset_ratio": 0.85, "frame_id": "F03", "emotion": "dramatic", "text": "Có những khoảnh khắc chẳng cần nói gì nhiều mà vẫn nhớ mãi về sau."},
+                ],
+            }
+        ]
+
+        # 1. Story/Soul polish mode avoids forcing comedy banter and keeps new cinematic camera_fx
+        soul_prompts: list[str] = []
+
+        def _fake_soul(prompt: str) -> str:
+            soul_prompts.append(prompt)
+            return (
+                '{"video_title":"Chiều Trà Vinh","overview_hook":"Một buổi chiều lắng đọng giữa vùng sông nước yên bình",'
+                '"chapters":[{"index":1,"narration_blocks":['
+                '{"speaker":"A","offset_ratio":0.05,"frame_id":"F01","delivery":"soft","emotion":"chill","camera_fx":"slow_push_in","text":"Buổi chiều bên sông yên ả, nắng vàng trải nhẹ xuống mặt nước lặng thinh."},'
+                '{"speaker":"A","offset_ratio":0.50,"frame_id":"F02","delivery":"soft","emotion":"sigh","camera_fx":"soft_bw_memory","text":"[thở dài] Đi xa một chút mới thấy lòng mình chậm lại sau chuỗi ngày vội."},'
+                '{"speaker":"A","offset_ratio":0.85,"frame_id":"F03","delivery":"normal","text":"Có những khoảnh khắc im lặng thế thôi mà đọng lại rất lâu trong trí nhớ."}'
+                ']}]}'
+            )
+
+        ok_s, _, _, ch_s = _lf._punch_up_comedy_script(
+            video_title="Chiều Trà Vinh",
+            overview_hook="Một buổi chiều ở Trà Vinh",
+            chapters=sample_chs,
+            dialogue_cast=None,
+            content_vibe="cinematic_deep",
+            topic_note="Chiều dạo bờ sông Trà Vinh",
+            text_caller=_fake_soul,
+            director_emo_profile="gemini",
+            serious_ctx=True,
+            polish_mode="story_soul",
+        )
+        self.assertTrue(ok_s)
+        self.assertIn("STORY & SOUL POLISH PASS", soul_prompts[0])
+        self.assertNotIn("COMEDY PUNCH-UP PASS", soul_prompts[0])
+        self.assertEqual(ch_s[0]["narration_blocks"][0]["camera_fx"], "slow_push_in")
+        self.assertEqual(ch_s[0]["narration_blocks"][1]["camera_fx"], "soft_bw_memory")
+        self.assertEqual(ch_s[0]["narration_blocks"][2]["emotion"], "chill")
+
+        # 2. _should_apply_emotion_prosody skips Gemini/VieNeu/F5-VieNeu, keeps Edge/VietVoice/plain-F5
+        self.assertFalse(_lf._should_apply_emotion_prosody("gemini_tts", "off"))
+        self.assertFalse(_lf._should_apply_emotion_prosody("vieneu_preset", "off"))
+        self.assertFalse(_lf._should_apply_emotion_prosody("f5_tts", "vieneu"))
+        self.assertTrue(_lf._should_apply_emotion_prosody("f5_tts", "off"))
+        self.assertTrue(_lf._should_apply_emotion_prosody("edge_tts", "off"))
+        self.assertTrue(_lf._should_apply_emotion_prosody("vietvoice_tts", "off"))
+
+        # 3. _select_director_bgm_sample prioritizes vibe pool & spreads past index 24
+        fake_cat = [f"track_{i:02d}.mp3" for i in range(60)]
+        picked = _lf._select_director_bgm_sample(fake_cat, "cinematic_deep", limit=36)
+        self.assertEqual(len(picked), 36)
+        self.assertEqual(len(set(picked)), 36)
+        self.assertTrue(any(p.startswith("track_5") for p in picked), f"Expected stride coverage past index 24: {picked[-5:]}")
+
+        # 4. Source invariants: split _long_cov_rule, calm hook guard, cinematic FX in render/cues, duration-scaled drops & sidechain
+        lf_src = (SCRIPTS_DIR / "longform_vlog.py").read_text(encoding="utf-8")
+        self.assertIn("_story_soul_vibes", lf_src)
+        self.assertIn("_calm_hook_vibe", lf_src)
+        self.assertIn('audio_cues["slow_push_wins"] = _slow_push_wins', lf_src)
+        self.assertIn('audio_cues["soft_bw_wins"] = _soft_bw_wins', lf_src)
+        self.assertIn("hue=s=0.22:enable=", lf_src)
+        self.assertIn("_is_cinematic_bgm_vibe", lf_src)
+        self.assertIn("_story_polish_vibes", lf_src)
+        self.assertIn('"+soul"', lf_src)
 
 
 if __name__ == "__main__":

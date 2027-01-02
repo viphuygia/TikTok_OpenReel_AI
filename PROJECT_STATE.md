@@ -1,6 +1,19 @@
 # PROJECT_STATE — Tài Liệu Đồng Bộ Ngữ Cảnh (Codex ↔ Antigravity)
 
-## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.7` · 02/01/2027)
+## Gemini 3.8/3.1 Accent Lock, Brief Persistence, 30 Voices & Sticker Picker (`v114.6`–`v118.8` · 02/01/2027)
+
+- **`v118.8` (Mở khóa sáng tạo AI Đạo diễn & "hồn" cho mọi vibe + Khắc phục lỗi lớp mờ khi che mặt bằng Model `ai_face_3d`):**
+  - `scripts/longform_vlog.py`:
+    - Tách `_long_cov_rule` theo nhóm vibe: nhóm kể chuyện/sâu lắng (`_story_soul_vibes`: `cinematic_deep`, `retro_nostalgia`, `travel_vlog`, `food_cafe`, `docu_natgeo`, `outdoor_picnic`, `daily_story`, `couple_podcast`) đi theo mạch **Mở bối cảnh → Chi tiết gợi cảm giác → Đúc kết có dư âm**, cho phép khoảng nghỉ `3.5–5.5s` thay vì bị ép hài `Setup → Khịa ngược → Lật kèo`.
+    - Mở rộng Pass 2 Writer's Room (`_punch_up_comedy_script(..., polish_mode=...)`) sang **toàn bộ vibe** với nhánh `story_soul` (`+soul`, mặc định `emotion="chill"` thay vì `"amused"`), vẫn giữ nguyên khóa mật độ thoại & tag cảm xúc theo engine.
+    - Thêm `_should_apply_emotion_prosody()` bỏ FFmpeg pitch-shift chồng lớp lên `gemini_tts`, `vieneu_preset` và `f5_tts` chế độ `vieneu`; bỏ ép `strong`/`excited` ở `Ch0`/`Ch1` trên vibe trầm (`_calm_hook_vibe`).
+    - Mở rộng `camera_fx` thêm `slow_push_in` (zoom êm 1.0→1.06 điện ảnh, tối đa 4) và `soft_bw_memory` (tông hoài niệm `hue=s=0.22`, tối đa 3) xuyên suốt prompt → normalize → `director_cues` → `audio_cues` → FFmpeg render + hash cache (`spz`/`sbw`).
+    - Thêm `_select_director_bgm_sample()` ưu tiên bài khớp vibe rồi lấy mẫu đều toàn kho (`limit=36`, bỏ cắt mù `[:24]`); co giãn `_max_sfx_drops` theo độ dài video; làm mượt `sidechaincompress` (`ratio=3.2:release=520`) cho vibe điện ảnh/sâu lắng.
+  - `scripts/face_privacy.py` & `scripts/face_swap_3d.py`:
+    - Giữ lại & nội suy mượt **5 điểm landmark (`kps`)** qua `detect_and_embed()` → `kf_list` → `_build_masked_frame_boxes()` (dịch chuyển theo EMA smoothing, giữ nguyên 9-tuple `(x1, y1, x2, y2, icon_id, b_style, b_model, is_pad, kps)` qua `_dedupe_frame_boxes()`).
+    - Truyền `hint_kps` vào `swap_face_in_roi()` làm điểm dự phòng khi quét lại ROI bị trượt (giảm nháy lớp mờ Gaussian & tăng tốc khi chuyển động/ngược sáng).
+    - Nới ngưỡng góc nghiêng từ `yaw_asym > 0.72` → `1.18` (giữ được góc 3/4 `~65°` trên Model 3D, chỉ mờ khi thật sự quay ngang gắt) và điều chỉnh tỷ lệ `eye_dist`/`mouth_mid_y` theo `padding = 1.25` (`0.11`, min box `16px`).
+  - `scripts/test_pipeline_smoke.py` & `scripts/test_face_emoji_mask.py`: thêm `test_v1188_*` (cô lập 100%), cập nhật `test_v108` (`yaw_asym > 1.18`) và `test_v1184` (9-tuple).
 
 - **`v118.7` (Mở khóa trọn bộ luồng cảm xúc `+punchup`/`+density`/tempo + Thư viện nghe thử MP3 vĩnh viễn `06_assets_audio/voice_previews/`):**
   - `scripts/longform_vlog.py`:

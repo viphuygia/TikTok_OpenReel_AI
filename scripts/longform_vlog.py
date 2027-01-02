@@ -1657,6 +1657,36 @@ def get_vibe_bgm_pool(content_vibe: str | None) -> list[str]:
     return [f for f in VIBE_BGM_POOLS.get(key, VIBE_BGM_POOLS["outdoor_picnic"]) if (PROJECT_ROOT / "06_assets_audio" / "bgm" / f).is_file()]
 
 
+def _select_director_bgm_sample(bgm_catalog: list[str], content_vibe: str | None, limit: int = 36) -> list[str]:
+    """Prioritize vibe-matched BGM tracks first, then spread evenly across remaining catalog."""
+    clean_cat = [str(x).strip() for x in (bgm_catalog or []) if str(x).strip()]
+    if not clean_cat or limit <= 0:
+        return []
+    cat_set = set(clean_cat)
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for fn in get_vibe_bgm_pool(content_vibe):
+        if fn in cat_set and fn not in seen:
+            ordered.append(fn)
+            seen.add(fn)
+            if len(ordered) >= limit:
+                return ordered
+    remaining = sorted(x for x in cat_set if x not in seen)
+    slots_left = limit - len(ordered)
+    if len(remaining) <= slots_left:
+        ordered.extend(remaining)
+    elif slots_left > 0:
+        # Even stride sampling across sorted catalog avoids blind alphabetical truncation
+        step = len(remaining) / float(slots_left)
+        for i in range(slots_left):
+            idx = min(len(remaining) - 1, int(i * step))
+            cand = remaining[idx]
+            if cand not in seen:
+                ordered.append(cand)
+                seen.add(cand)
+    return ordered[:limit]
+
+
 def compute_director_beat_time(abs_st: float, abs_en: float, emotion: str = "neutral", pop_text: str = "") -> float:
     """Shift sticker trigger slightly toward the punchline beat on longer sentences while staying strictly inside [abs_st, abs_en]."""
     dur = max(0.0, float(abs_en) - float(abs_st))
@@ -3906,8 +3936,9 @@ def _punch_up_comedy_script(
     banned_words: tuple[str, ...] | list[str] = (),
     director_emo_profile: str = "f5",
     serious_ctx: bool = False,
+    polish_mode: str = "comedy",
 ) -> tuple[bool, str, str, list[dict[str, Any]]]:
-    """Fail-soft text-only comedy writer's room punch-up pass for witty/banter vibes."""
+    """Fail-soft text-only writer's room polish pass (comedy banter OR story_soul depth)."""
     if text_caller is None or not chapters:
         return False, video_title, overview_hook, chapters
     cast = dialogue_cast if isinstance(dialogue_cast, dict) else {}
@@ -3917,6 +3948,8 @@ def _punch_up_comedy_script(
         for k, v in cast.items()
         if isinstance(v, dict)
     ]
+    _eff_polish_mode = str(polish_mode or "comedy").strip().lower()
+    _def_emo_pu = "chill" if _eff_polish_mode == "story_soul" else "amused"
     draft_payload = {
         "video_title": video_title,
         "overview_hook": overview_hook,
@@ -3929,7 +3962,7 @@ def _punch_up_comedy_script(
                         "offset_ratio": float(b.get("offset_ratio") or 0.0),
                         "frame_id": str(b.get("frame_id") or "").strip().upper(),
                         "delivery": str(b.get("delivery") or "normal").strip().lower(),
-                        "emotion": str(b.get("emotion") or "amused").strip().lower(),
+                        "emotion": str(b.get("emotion") or _def_emo_pu).strip().lower(),
                         "sfx_mood": str(b.get("sfx_mood") or "").strip().lower(),
                         "camera_fx": str(b.get("camera_fx") or "").strip().lower(),
                         "text": str(b.get("text") or "").strip(),
@@ -3993,16 +4026,42 @@ def _punch_up_comedy_script(
         )
     banned_list = [str(w).strip() for w in (banned_words or ()) if str(w).strip()]
     banned_line = f"- TỪ CẤM DỰ ÁN: {', '.join(banned_list[:30])}\n" if banned_list else ""
-    prompt = (
-        "=== PHÒNG BIÊN KỊCH HÀI VIRAL TIKTOK (COMEDY PUNCH-UP PASS) ===\n"
-        f"Bạn là trưởng phòng biên kịch hài đời thường Việt Nam cho vibe `{content_vibe}`.\n"
-        f"Bối cảnh thật (GIỮ ĐÚNG SỰ KIỆN, KHÔNG BỊA THÊM):\n{str(topic_note or '').strip()[:800]}\n"
-        + ("Nhân vật:\n" + "\n".join(cast_lines) + "\n" if cast_lines else "")
-        + "\nBẢN NHÁP HIỆN TẠI (đang hơi hiền/đều, cần viết lại cho THỰC SỰ BUỒN CƯỜI & SẮC):\n"
-        + json.dumps(draft_payload, ensure_ascii=False)
-        + "\n\nNHIỆM VỤ BẮT BUỘC:\n"
-        "- NHỊP CÂU NGẮN SẮC (v95): Ưu tiên **7–14 từ/câu**, cấm câu dài lê thê; mở câu `0–3s` bằng câu hỏi hoặc mâu thuẫn gây tò mò tức thì.\n"
-        "- OPEN-LOOP RETENTION ARCHITECTURE (v94):\n"
+    if _eff_polish_mode == "story_soul":
+        prompt = (
+            "=== PHÒNG BIÊN TẬP CẢM XÚC & CHIỀU SÂU (STORY & SOUL POLISH PASS) ===\n"
+            f"Bạn là biên tập viên kịch bản giàu cảm xúc cho vibe `{content_vibe}`.\n"
+            f"Bối cảnh thật (GIỮ ĐÚNG SỰ KIỆN, KHÔNG BỊA THÊM):\n{str(topic_note or '').strip()[:800]}\n"
+            + ("Nhân vật:\n" + "\n".join(cast_lines) + "\n" if cast_lines else "")
+            + "\nBẢN NHÁP HIỆN TẠI (cần trau chuốt cho CÓ HỒN, GỢI CẢM GIÁC & DƯ ÂM, đúng tinh thần vibe):\n"
+            + json.dumps(draft_payload, ensure_ascii=False)
+            + "\n\nNHIỆM VỤ BẮT BUỘC:\n"
+            "- GIỮ NGUYÊN SỐ LƯỢT & TỪ: Giữ nguyên số chương, `index`, và mọi `frame_id` hợp lệ đang có trong bản nháp.\n"
+            "- KHÔNG ÉP HÀI / KHÔNG CÀ KHỊA / KHÔNG NHỒI MEME: Giữ trọn màu sắc tự nhiên của vibe đã chọn (sâu lắng, hoài niệm, du lịch, ẩm thực, tài liệu, đời thường hoặc podcast).\n"
+            "- NÂNG CẤP TỪ 'KỂ SỰ VIỆC' LÊN 'CÓ HỒN':\n"
+            "  1) Thay câu liệt kê khô bằng chi tiết gợi giác quan (ánh sáng, nhiệt độ, mùi vị, âm thanh, cảm giác thật trong khoảnh khắc).\n"
+            "  2) Dùng nhịp câu có độ thở tự nhiên (dấu phẩy `,`, dấu ba chấm `...` hợp lý) để giọng đọc có lắng đọng thay vì nói dồn dập máy móc.\n"
+            "  3) Tạo mạch cảm xúc rõ ràng từ mở đầu → khoảnh khắc chạm lòng → câu kết có dư âm (nhẹ nhàng, chân thật, KHÔNG sến, KHÔNG văn mẫu sáo rỗng).\n"
+            "  4) Nếu có nhân vật phụ, giữ đúng cá tính riêng (trầm ấm, tò mò hoặc đồng cảm), KHÔNG biến thành vai tấu hài.\n"
+            + _pu_emo_rule
+            + "- `overview_hook` BẮT BUỘC gọn **8–12 từ** gợi tò mò/cảm xúc tự nhiên để đọc trọn trong 3.6 giây đầu tiên.\n"
+            f"- KHÓA CỨNG MẬT ĐỘ THOẠI (KHÔNG ĐƯỢC CẮT NGẮN): Bản nháp đang có tổng **{orig_total_blocks} lượt / {orig_total_words} từ**. BẮT BUỘC giữ tối thiểu **{orig_total_blocks} lượt** và **>= {min_total_words_req} từ** ({per_ch_lock_str}). CHỈ viết lại cho sâu và mượt hơn!\n"
+            + ("- DÀN NHÂN VẬT CÓ KHÁCH (" + ", ".join(sorted(valid_speakers)) + "): Giữ sự góp mặt tự nhiên của từng nhân vật theo đúng giọng điệu.\n" if has_guests else "")
+            + "- Tinh chỉnh `emotion` (`\"chill\"`, `\"sigh\"`, `\"dramatic\"`, `\"whisper\"`, `\"excited\"`, `\"surprised\"`) và `delivery` (`\"soft\"`, `\"normal\"`, `\"strong\"`) cho đúng cung bậc. Với khoảnh khắc đắt giá, có thể gắn `camera_fx: \"slow_push_in\"` (zoom êm điện ảnh) hoặc `\"soft_bw_memory\"` (hoài niệm nhẹ); KHÔNG rải `\"vine_boom\"`/`\"boing\"`/`\"punch_zoom\"` nếu lệch mood.\n"
+            + banned_line
+            + "Chỉ trả về đúng 1 JSON object hợp lệ (không giải thích ngoài JSON) theo cấu trúc:\n"
+            '{"video_title":"...","overview_hook":"...","chapters":[{"index":1,"narration_blocks":[{"speaker":"A","offset_ratio":0.05,"frame_id":"F01","delivery":"soft","emotion":"chill","sfx_mood":"","camera_fx":"slow_push_in","text":"..."}]}]}'
+        )
+    else:
+        prompt = (
+            "=== PHÒNG BIÊN KỊCH HÀI VIRAL TIKTOK (COMEDY PUNCH-UP PASS) ===\n"
+            f"Bạn là trưởng phòng biên kịch hài đời thường Việt Nam cho vibe `{content_vibe}`.\n"
+            f"Bối cảnh thật (GIỮ ĐÚNG SỰ KIỆN, KHÔNG BỊA THÊM):\n{str(topic_note or '').strip()[:800]}\n"
+            + ("Nhân vật:\n" + "\n".join(cast_lines) + "\n" if cast_lines else "")
+            + "\nBẢN NHÁP HIỆN TẠI (đang hơi hiền/đều, cần viết lại cho THỰC SỰ BUỒN CƯỜI & SẮC):\n"
+            + json.dumps(draft_payload, ensure_ascii=False)
+            + "\n\nNHIỆM VỤ BẮT BUỘC:\n"
+            "- NHỊP CÂU NGẮN SẮC (v95): Ưu tiên **7–14 từ/câu**, cấm câu dài lê thê; mở câu `0–3s` bằng câu hỏi hoặc mâu thuẫn gây tò mò tức thì.\n"
+            "- OPEN-LOOP RETENTION ARCHITECTURE (v94):\n"
         "  * **0–3s Pattern-Interrupt Hook:** `overview_hook` & Ch1 lượt đầu PHẢI mở bằng một câu hỏi mở hoặc kèo đối lập gắt (6–11 từ) mà phải tới Ch3 mới có lời giải.\n"
         "  * **Micro-Cliffhanger Bridges:** Lượt cuối của Ch1 và Ch2 PHẢI nhá hàng biến cố/màn lật kèo tiếp theo (ngăn người xem lướt bỏ ở mốc 30% & 65%).\n"
         "  * **CẤM kể nhật ký đều đều:** Bỏ lối tường thuật mốc giờ/hành động phẳng ('Đúng 6h đi tiệc...', 'Sáng ra quán ngồi...') — mỗi câu phải mang thái độ, đối lập hoặc phản ứng cà khịa.\n"
@@ -4051,7 +4110,7 @@ def _punch_up_comedy_script(
         valid_deliveries = {"fast", "strong", "soft", "normal"}
         valid_emotions = {"excited", "amused", "surprised", "dramatic", "sigh", "chill", "whisper", "throat_clear"}
         valid_sfx = {"vine_boom", "record_scratch", "boing", "cricket", "sad_trombone", "rimshot", "bruh_drop", "gasp_pop", "dramatic_boom", "suspense_sting", "whoosh_impact", "camera_shutter", "sparkle_chime", "bubble_pop", "cash_register", "tape_rewind", "notification"}
-        valid_cam_fx = {"punch_zoom", "dramatic_bw", "flash_impact", "rgb_glitch"}
+        valid_cam_fx = {"punch_zoom", "dramatic_bw", "flash_impact", "rgb_glitch", "slow_push_in", "soft_bw_memory"}
         changed_chapters = 0
         for orig_ch, ai_ch in zip(chapters, new_chs):
             if not isinstance(orig_ch, dict) or not isinstance(ai_ch, dict):
@@ -4098,9 +4157,9 @@ def _punch_up_comedy_script(
                 deliv = str(rb.get("delivery") or "normal").strip().lower()
                 if deliv not in valid_deliveries:
                     deliv = "normal"
-                emo_v = str(rb.get("emotion") or "amused").strip().lower()
+                emo_v = str(rb.get("emotion") or _def_emo_pu).strip().lower()
                 if emo_v not in valid_emotions:
-                    emo_v = "amused"
+                    emo_v = _def_emo_pu
                 sfx_m = str(rb.get("sfx_mood") or "").strip().lower()
                 if sfx_m not in valid_sfx:
                     sfx_m = ""
@@ -4921,7 +4980,7 @@ def generate_longform_chapter_script(
         "  * Tối đa 1–2 lượt cao trào cả video, có thể gắn `\"mood_meter\": {\"label\": \"ĐỘ BẤT ỔN\", \"percent\": 96, \"sticker_id\": \"fire\"}` (nhãn 2–4 từ hợp cảnh).\n"
         "  * QUYỀN AI SHOWRUNNER (0 lượt AI phụ):\n"
         "    - Cấp video, thêm `\"channel_direction\": {\"hud_tag\": \"NHÃN KÊNH NGẮN <= 24 ký tự\", \"hook_style\": \"meme_pop|case_file|cinema_trailer|debate_vs|foodie_guide|travel_stamp|a24_minimal|podcast_warm\", \"running_gag\": \"câu đùa/manh mối lặp xuyên suốt\"}`.\n"
-        "    - Cấp câu (`narration_blocks`), tùy chọn `\"camera_fx\"`: `\"punch_zoom\"` (nhấn phản ứng), `\"dramatic_bw\"` (tối đa 2–3 pha fail/sốc/phản bội đen trắng), `\"flash_impact\"` (tối đa 3–4 cú punchline chớp sáng), hoặc `\"rgb_glitch\"` (giật lệch màu RGB 0.24s ở cú lật kèo/twist). Bỏ trống ở vibe trầm.\n"
+        "    - Cấp câu (`narration_blocks`), tùy chọn `\"camera_fx\"`: `\"punch_zoom\"` (nhấn phản ứng), `\"dramatic_bw\"` (tối đa 2–3 pha fail/sốc/phản bội đen trắng), `\"flash_impact\"` (tối đa 3–4 cú punchline chớp sáng), `\"rgb_glitch\"` (giật lệch màu RGB 0.24s ở cú lật kèo/twist), `\"slow_push_in\"` (zoom êm 1.0→1.06 điện ảnh cho khoảnh khắc cảm xúc/phong cảnh, tối đa 4), hoặc `\"soft_bw_memory\"` (tông hoài niệm giảm bão hòa dịu mắt, tối đa 3). Vibe trầm/sâu lắng ưu tiên `\"slow_push_in\"` và `\"soft_bw_memory\"`.\n"
         "    - Cấp câu (`narration_blocks`), tùy chọn `\"overlay_card\"`: `{\"type\": \"rating_card|vs_scoreboard|context_note\", \"label\": \"TIÊU ĐỀ <= 24 ký tự\", \"value\": \"GIÁ TRỊ <= 18 ký tự\"}` (tối đa 2–3 thẻ cả video).\n"
     )
     if trailer_enabled:
@@ -5204,9 +5263,9 @@ def generate_longform_chapter_script(
 
     bgm_prompt_rule = ""
     if bgm_catalog:
-        bgm_sample = bgm_catalog[:24]
+        bgm_sample = _select_director_bgm_sample(bgm_catalog, content_vibe, limit=36)
         bgm_prompt_rule = (
-            f"- KHO NHẠC NỀN ĐA TÂM TRẠNG ({len(bgm_sample)} bài gợi ý): {', '.join(bgm_sample)}.\n"
+            f"- KHO NHẠC NỀN ĐA TÂM TRẠNG ({len(bgm_sample)} bài gợi ý từ tổng {len(bgm_catalog)} bài): {', '.join(bgm_sample)}.\n"
             "  Bạn toàn quyền chọn `'bgm_track'` riêng cho từng chương khi không khí câu chuyện đổi mood (VD: vui tươi -> chill -> mưa trầm lắng), hoặc đặt `'keep'` nếu giữ bài đang phát.\n"
         )
     _non_review_vibes = {
@@ -5229,14 +5288,28 @@ def generate_longform_chapter_script(
         budgets = flexible_budget(plan, eff_pacing, protected, tight_budget_eff, eff_budget_wps)
         low, high = flexible_target(eff_pacing)
         pacing_prompt_rule = f"- Nhịp {eff_pacing}. Tham khảo {low}–{high}% lời dẫn trên toàn video.\n"
-        _long_cov_rule = (
-            "ĐẶC BIỆT (video dài >= 70s): BẮT BUỘC viết đủ **10–13 lượt tung hứng ngắn/chương** (11–16 từ/lượt), "
-            "đạt ít nhất 90% `target_words` của MỖI chương và TUYỆT ĐỐI KHÔNG để khoảng trống im lặng dài quá 3.5s bên trong `windows`.\n"
-            "Mỗi chương phải có chuỗi **Setup → Khịa ngược → Lật kèo** bám chi tiết thật thấy trên hình, "
-            "đồng thời gọi lại (callback) ít nhất 1 chi tiết từ Chương 1 sang Chương 3 để câu chuyện liền mạch và bật cười tự nhiên.\n"
-            "KHÔNG viết vượt quá số lượt tham khảo trong budgets để tránh bị cắt mất câu chốt cuối chương.\n"
-            if total_dur >= 70.0 else ""
-        )
+        _story_soul_vibes = {
+            "cinematic_deep", "retro_nostalgia", "travel_vlog", "food_cafe",
+            "docu_natgeo", "outdoor_picnic", "daily_story", "couple_podcast",
+        }
+        if total_dur >= 70.0 and str(content_vibe or "").strip().lower() in _story_soul_vibes:
+            _long_cov_rule = (
+                "ĐẶC BIỆT (video dài >= 70s · kể chuyện có chiều sâu): Viết tự nhiên khoảng **8–12 lượt/chương** khớp `budgets`, "
+                "đạt ít nhất 85% `target_words` của MỖI chương và CHO PHÉP những khoảng nghỉ **3.5–5.5s** trên cảnh đẹp/cảm xúc để hình ảnh tự thở.\n"
+                "Mỗi chương giữ mạch **Mở bối cảnh → Chi tiết gợi cảm giác → Đúc kết có dư âm** bám chi tiết thật thấy trên hình, "
+                "và gọi lại (callback) ít nhất 1 hình ảnh/cảm xúc từ Chương 1 sang chương cuối để video trọn vẹn, có hồn.\n"
+                "KHÔNG viết vượt quá số lượt tham khảo trong budgets để tránh bị cắt mất câu chốt cuối chương.\n"
+            )
+        elif total_dur >= 70.0:
+            _long_cov_rule = (
+                "ĐẶC BIỆT (video dài >= 70s): BẮT BUỘC viết đủ **10–13 lượt tung hứng ngắn/chương** (11–16 từ/lượt), "
+                "đạt ít nhất 90% `target_words` của MỖI chương và TUYỆT ĐỐI KHÔNG để khoảng trống im lặng dài quá 3.5s bên trong `windows`.\n"
+                "Mỗi chương phải có chuỗi **Setup → Khịa ngược → Lật kèo** bám chi tiết thật thấy trên hình, "
+                "đồng thời gọi lại (callback) ít nhất 1 chi tiết từ Chương 1 sang Chương 3 để câu chuyện liền mạch và bật cười tự nhiên.\n"
+                "KHÔNG viết vượt quá số lượt tham khảo trong budgets để tránh bị cắt mất câu chốt cuối chương.\n"
+            )
+        else:
+            _long_cov_rule = ""
         _narration_density_rule = (
             f"- Thời gian, số từ và số lượt tham khảo từng chương: {budgets}. "
             "windows là khoảng được dẫn tính bằng giây trên timeline. Viết nhiều lượt trong mỗi khoảng dài, "
@@ -5926,7 +5999,7 @@ def generate_longform_chapter_script(
                         "sticker_id": _mm_sid if _mm_sid in CURATED_LOTTIE_STICKERS else "",
                     }
                 _blk_cam_fx = str(blk.get("camera_fx") or "").strip().lower()
-                if _blk_cam_fx in ("punch_zoom", "dramatic_bw", "flash_impact", "rgb_glitch"):
+                if _blk_cam_fx in ("punch_zoom", "dramatic_bw", "flash_impact", "rgb_glitch", "slow_push_in", "soft_bw_memory"):
                     blk_clean["camera_fx"] = _blk_cam_fx
                 _blk_ocard = blk.get("overlay_card")
                 if isinstance(_blk_ocard, dict):
@@ -6130,8 +6203,14 @@ def generate_longform_chapter_script(
     }
 
     _punchup_vibes = ("pov_comedy", "couple_debate", "vlog_genz", "creative_internet", "detective_mystery", "daily_life", "drama", "review", "comedy")
+    _story_polish_vibes = ("cinematic_deep", "retro_nostalgia", "travel_vlog", "food_cafe", "docu_natgeo", "outdoor_picnic", "daily_story", "couple_podcast", "field_report", "movie_recap", "rpg_quest")
+    _cur_vibe_clean = str(content_vibe or "").strip().lower()
+    _sel_polish_mode = (
+        "comedy" if _cur_vibe_clean in _punchup_vibes
+        else ("story_soul" if _cur_vibe_clean in _story_polish_vibes else "")
+    )
     if (
-        str(content_vibe or "").strip() in _punchup_vibes
+        _sel_polish_mode
         and parsed_ai is not None
         and final_chapters
         and (cli_retry_caller is not None or cli_vision_caller is not None or agy_caller is not None)
@@ -6152,14 +6231,16 @@ def generate_longform_chapter_script(
             banned_words=(),
             director_emo_profile=_director_emo_profile,
             serious_ctx=_serious_emo,
+            polish_mode=_sel_polish_mode,
         )
         if _pu_ok:
             final_title = _pu_title
             if overview_enabled and not str(overview_hook_text or "").strip():
                 ov_hook = _pu_hook
             final_chapters = _pu_chapters
-            if "+punchup" not in ai_source:
-                ai_source = f"{ai_source}+punchup"
+            _pu_tag = "+punchup" if _sel_polish_mode == "comedy" else "+soul"
+            if _pu_tag not in ai_source:
+                ai_source = f"{ai_source}{_pu_tag}"
 
     if (
         eff_pacing in ("nonstop", "turbo")
@@ -7252,6 +7333,16 @@ def _normalize_sentence_tempo_pcm(
             return out_1d if len(out_1d) >= 300 else pcm_1d
     except Exception:
         return pcm_1d
+
+
+def _should_apply_emotion_prosody(engine: str, expressive_voice_mode: str = "off") -> bool:
+    """Skip synthetic FFmpeg pitch-shift on engines that already render expressive prosody natively."""
+    eng = str(engine or "").strip().lower()
+    if eng in ("gemini_tts", "vieneu_preset"):
+        return False
+    if eng == "f5_tts" and str(expressive_voice_mode or "").strip().lower() == "vieneu":
+        return False
+    return True
 
 
 def _apply_emotion_prosody_pcm(
@@ -8387,7 +8478,8 @@ def build_longform_voice_and_srt(
                                 )
                             else:
                                 pcm_1d = _normalize_sentence_tempo_pcm(pcm_1d, p_sr, g_speak, target_wps=4.60)
-                            pcm_1d = _apply_emotion_prosody_pcm(pcm_1d, p_sr, g_emo, is_deadpan=_is_deadpan_spk)
+                            if _should_apply_emotion_prosody(slot_cfgs[use_slot]["engine"], _eff_expr_mode):
+                                pcm_1d = _apply_emotion_prosody_pcm(pcm_1d, p_sr, g_emo, is_deadpan=_is_deadpan_spk)
                             _cfx_blk = str(blk.get("camera_fx") or "").strip().lower()
                             if delivery == "strong" or _cfx_blk == "punch_zoom":
                                 pcm_1d = (np.tanh(pcm_1d.astype(np.float32) * 1.16) * 0.95).astype(np.float32)
@@ -8464,8 +8556,12 @@ def build_longform_voice_and_srt(
                         "movie_recap", "food_cafe", "travel_vlog", "creative_internet", "rpg_quest",
                     )
                     sentence_delivery = delivery
-                    # v95: Hook-First vocal energy on opening hook (Ch0) & first story line (Ch1 Line 1)
-                    if (ch_idx == 0 or (ch_idx == 1 and bi == 1)):
+                    _calm_hook_vibe = _is_serious_voice_ctx or str(content_vibe or "").strip().lower() in (
+                        "cinematic_deep", "retro_nostalgia", "docu_natgeo",
+                        "couple_podcast", "daily_story", "outdoor_picnic",
+                    )
+                    # v95: Hook-First vocal energy on opening hook (Ch0) & first story line (Ch1 Line 1) for energetic vibes
+                    if (not _calm_hook_vibe) and (ch_idx == 0 or (ch_idx == 1 and bi == 1)):
                         if sentence_delivery == "normal":
                             sentence_delivery = "strong"
                         if sentence_emotion == "neutral":
@@ -8540,9 +8636,10 @@ def build_longform_voice_and_srt(
                                         pcm_1d, int(p_sr), s_speak,
                                         target_wps=4.60,
                                     )
-                            pcm_1d = _apply_emotion_prosody_pcm(
-                                pcm_1d, int(p_sr), sentence_emotion, is_deadpan=_is_deadpan_spk,
-                            )
+                            if _should_apply_emotion_prosody(slot_cfgs[use_slot]["engine"], _eff_expr_mode):
+                                pcm_1d = _apply_emotion_prosody_pcm(
+                                    pcm_1d, int(p_sr), sentence_emotion, is_deadpan=_is_deadpan_spk,
+                                )
                             _cfx_blk = str(blk.get("camera_fx") or "").strip().lower()
                             if delivery == "strong" or _cfx_blk == "punch_zoom":
                                 pcm_1d = (np.tanh(pcm_1d.astype(np.float32) * 1.16) * 0.95).astype(np.float32)
@@ -9033,7 +9130,7 @@ def build_longform_voice_and_srt(
                             "emotion": str(b_info.get("emotion") or "neutral"),
                             **({"sfx_mood": _dc_sfx_mood} if _dc_sfx_mood else {}),
                             **({"mood_meter": _dc_mm} if _dc_mm else {}),
-                            **({"camera_fx": _dc_cam_fx} if _dc_cam_fx in ("punch_zoom", "dramatic_bw", "flash_impact", "rgb_glitch") else {}),
+                            **({"camera_fx": _dc_cam_fx} if _dc_cam_fx in ("punch_zoom", "dramatic_bw", "flash_impact", "rgb_glitch", "slow_push_in", "soft_bw_memory") else {}),
                             **({"overlay_card": _dc_ocard} if _dc_ocard else {}),
                         })
                 s_tags = b_sfx_list[s_i] if s_i < len(b_sfx_list) else []
@@ -9337,6 +9434,8 @@ def build_longform_voice_and_srt(
     _dramatic_bw_wins: list[list[float]] = []
     _flash_impact_wins: list[list[float]] = []
     _rgb_glitch_wins: list[list[float]] = []
+    _slow_push_wins: list[list[float]] = []
+    _soft_bw_wins: list[list[float]] = []
     for _dc_cfx in sorted(director_cues, key=lambda x: float(x.get("at_sec") or 0.0)):
         _cfx = str(_dc_cfx.get("camera_fx") or "").strip().lower()
         _cfx_t = float(_dc_cfx.get("at_sec") or 0.0)
@@ -9345,6 +9444,14 @@ def build_longform_voice_and_srt(
         if _cfx == "punch_zoom":
             if not any(abs(_cfx_t - float(pt)) < 0.8 for pt in extra_punch_times):
                 extra_punch_times.append(round(_cfx_t, 2))
+        elif _cfx == "slow_push_in" and len(_slow_push_wins) < 4:
+            _sps, _spe = round(_cfx_t, 2), round(min(total_dur - 0.5, _cfx_t + 2.40), 2)
+            if _spe > _sps + 0.5 and not any(_sps < w[1] + 6.0 and _spe > w[0] - 6.0 for w in _slow_push_wins):
+                _slow_push_wins.append([_sps, _spe])
+        elif _cfx == "soft_bw_memory" and len(_soft_bw_wins) < 3:
+            _sbs, _sbe = round(_cfx_t, 2), round(min(total_dur - 0.5, _cfx_t + 2.00), 2)
+            if _sbe > _sbs + 0.4 and not any(_sbs < w[1] + 8.0 and _sbe > w[0] - 8.0 for w in _soft_bw_wins):
+                _soft_bw_wins.append([_sbs, _sbe])
         elif _cfx == "dramatic_bw" and not _calm_cam_vibe and len(_dramatic_bw_wins) < 3:
             _bs, _be = round(_cfx_t, 2), round(min(total_dur - 0.5, _cfx_t + 0.85), 2)
             if _be > _bs + 0.2 and not any(_bs < w[1] + 2.0 and _be > w[0] - 2.0 for w in _dramatic_bw_wins):
@@ -9380,6 +9487,10 @@ def build_longform_voice_and_srt(
         audio_cues["flash_impact_wins"] = _flash_impact_wins
     if _rgb_glitch_wins:
         audio_cues["rgb_glitch_wins"] = _rgb_glitch_wins
+    if _slow_push_wins:
+        audio_cues["slow_push_wins"] = _slow_push_wins
+    if _soft_bw_wins:
+        audio_cues["soft_bw_wins"] = _soft_bw_wins
     if isinstance(chapter_script.get("channel_direction"), dict) and chapter_script["channel_direction"]:
         audio_cues["channel_direction"] = dict(chapter_script["channel_direction"])
     if director_cues:
@@ -15222,6 +15333,20 @@ def render_longform_ffmpeg_vlog(
             if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
         ]
     )
+    soft_bw_wins = (
+        []
+        if bool(disable_vibe_filter)
+        else [
+            (float(w[0]), float(w[1]))
+            for w in (cues_dict.get("soft_bw_wins") or [])
+            if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
+        ]
+    )
+    slow_push_wins = [
+        (float(w[0]), float(w[1]))
+        for w in (cues_dict.get("slow_push_wins") or [])
+        if isinstance(w, (list, tuple)) and len(w) >= 2 and float(w[1]) > float(w[0])
+    ] if enable_motion_zoom else []
     punch_zoom_wins = [
         (float(w[0]), float(w[1]))
         for w in (cues_dict.get("punch_zooms") or [])
@@ -15245,7 +15370,12 @@ def render_longform_ffmpeg_vlog(
     # Auto punchline micro-drops on key twist SFX
     _vibe_drop_k = str((plan.get("vibe_dna") or {}).get("content_vibe") or "").strip().lower()
     _is_comedy_drop = _vibe_drop_k in ("pov_comedy", "couple_debate")
-    _max_sfx_drops = 4 if _is_comedy_drop else 2
+    _dur_ref_drops = float(plan.get("target_duration_sec") or 120.0)
+    _max_sfx_drops = (
+        max(4, min(8, int(round(_dur_ref_drops / 40.0))))
+        if _is_comedy_drop
+        else max(2, min(6, int(round(_dur_ref_drops / 55.0))))
+    )
     _min_drop_gap = 9.5 if _is_comedy_drop else 14.0
     _peak_sfx_names = (
         ("vine_boom", "record_scratch", "dramatic_boom", "suspense_sting", "cricket", "boing", "sad_trombone", "rimshot", "bruh_drop", "gasp_pop")
@@ -15387,7 +15517,9 @@ def render_longform_ffmpeg_vlog(
             **({"clip_rules": clip_rules} if clip_rules else {}),
             "fp": face_privacy_cfg if isinstance(face_privacy_cfg, dict) else {},
             "pz": punch_zoom_wins,
+            "spz": slow_push_wins,
             "dbw": dramatic_bw_wins,
+            "sbw": soft_bw_wins,
             "flh": flash_impact_wins,
             "rgbg": rgb_glitch_wins,
             "ch_hud": str(_ch_dir_master.get("hud_tag") or _sr_bible_master.get("default_hud_tag") or ""),
@@ -15444,6 +15576,9 @@ def render_longform_ffmpeg_vlog(
             has_punch = any(
                 not (pz_en < seg_tl_st or pz_st > seg_tl_en) for pz_st, pz_en in punch_zoom_wins
             )
+            has_slow_push = any(
+                not (sp_en < seg_tl_st or sp_st > seg_tl_en) for sp_st, sp_en in slow_push_wins
+            )
             seg_out = (seg_dir / f"seg_{idx:04d}.part.mkv") if seg_cache_dir is not None else seg_final
             color_filter = "null" if disable_vibe_filter else COLOR_PRESET_FILTERS.get(str(color_preset or "natural"), COLOR_PRESET_FILTERS["natural"])
             _auto_broll_zoom = False  # Respect user's Zoom động toggle: OFF = keep raw frame 100% untouched.
@@ -15453,6 +15588,8 @@ def render_longform_ffmpeg_vlog(
                     zoom_expr = f",zoompan=z='min(1.10,1+0.10*min(1,it/0.32))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
                 else:
                     zoom_expr = f",zoompan=z='min(1.13,1+0.12*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
+            elif has_slow_push:
+                zoom_expr = f",zoompan=z='min(1.06,1+0.06*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
             elif _eff_zoom and idx % 2 == 1:
                 zoom_expr = f",zoompan=z='min(1.07,1+0.065*it/{dur:.3f})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={target_w}x{target_h}:fps=30"
             elif _eff_zoom and idx % 4 == 2:
@@ -15940,6 +16077,11 @@ def render_longform_ffmpeg_vlog(
                 filter_parts.append(f"[{cur_v}]hue=s=0:enable='{_bw_expr}'[vdbw]")
                 cur_v = "vdbw"
 
+            if is_last_pass and (not is_super_draft) and soft_bw_wins:
+                _sbw_expr = "+".join(f"between(t,{max(0.0, s):.2f},{max(0.05, e):.2f})" for s, e in soft_bw_wins[:4])
+                filter_parts.append(f"[{cur_v}]hue=s=0.22:enable='{_sbw_expr}'[vsbw]")
+                cur_v = "vsbw"
+
             if is_last_pass and (not is_super_draft) and flash_impact_wins:
                 _fl_expr = "+".join(f"between(t,{max(0.0, s):.2f},{max(0.05, e):.2f})" for s, e in flash_impact_wins[:5])
                 filter_parts.append(f"[{cur_v}]eq=brightness=0.28:enable='{_fl_expr}'[vflh]")
@@ -16359,7 +16501,19 @@ def render_longform_ffmpeg_vlog(
             if mixed_bed and has_voice:
                 _clip_duck_flt = _clip_duck_flt.replace("[clip_ducked]", "[processed]") + (
                     f";[processed]volume=0:enable='{selected}'[wet];[wet][plain]amix=inputs=2:normalize=0[clip_ducked]")
-            bgm_duck = "threshold=0.030:ratio=3.0:attack=35:release=250" if vlog_music_mix else "threshold=0.020:ratio=4.0:attack=35:release=380"
+            _is_cinematic_bgm_vibe = str((plan.get("vibe_dna") or {}).get("content_vibe") or "").strip().lower() in (
+                "cinematic_deep", "retro_nostalgia", "travel_vlog",
+                "docu_natgeo", "outdoor_picnic", "daily_story", "couple_podcast",
+            )
+            bgm_duck = (
+                "threshold=0.030:ratio=3.0:attack=35:release=250"
+                if vlog_music_mix
+                else (
+                    "threshold=0.024:ratio=3.2:attack=45:release=520"
+                    if _is_cinematic_bgm_vibe
+                    else "threshold=0.020:ratio=4.0:attack=35:release=380"
+                )
+            )
             _bgm_duck_flt = f"[bgma][v_sc_bgm]sidechaincompress={bgm_duck}:makeup=1[bgm_ducked]"
             if voice_idx is not None and has_clip_bed and has_bgm_bed:
                 if raw_full_clip:
